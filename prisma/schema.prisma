@@ -61,14 +61,119 @@ model UserAccess {
   @@unique([userId, company, branch])
 }
 
+enum AgencyStatus {
+  ACTIVE
+  INACTIVE
+}
+
+// A collection agency. Never deleted, only set to INACTIVE (it then gets no new allocations). Contact and location fields are optional so agencies created before this
+// update (e.g. from the seed) stay valid.
 model Agency {
-  id            String       @id @default(cuid())
-  name          String       @unique
-  ownerUserId   String?      @unique
-  owner         User?        @relation("AgencyOwner", fields: [ownerUserId], references: [id])
-  commissionPct Decimal?     @db.Decimal(5, 2)
-  members       User[]       @relation("AgencyMembers")
-  allocations   Allocation[]
+  id              String                 @id @default(cuid())
+  name            String                 @unique
+  ownerUserId     String?                @unique
+  owner           User?                  @relation("AgencyOwner", fields: [ownerUserId], references: [id])
+  commissionPct   Decimal?               @db.Decimal(5, 2)
+  status          AgencyStatus           @default(ACTIVE)
+  contactPerson   String?
+  mobile          String?
+  email           String?
+  address         String?                @db.Text
+  city            String?
+  state           String?
+  // Agreement window and the cap on open cases; all optional (no dates / no cap = unrestricted).
+  agreementStart  DateTime?              @db.Date
+  agreementEnd    DateTime?              @db.Date
+  maxActiveCases  Int?
+  createdById     String? // the Admin who created the agency (null for seeded agencies)
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  members         User[]                 @relation("AgencyMembers")
+  access          AgencyAccess[]
+  commissionRules AgencyCommissionRule[]
+  payouts         AgencyPayout[]
+  complaints      AgencyComplaint[]
+  allocations     Allocation[]
+
+  @@index([status])
+}
+
+// A company + branch the agency may be given cases from (same shape as UserAccess). An agency with no rows has no restriction.
+model AgencyAccess {
+  id       String  @id @default(cuid())
+  agencyId String
+  agency   Agency  @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  company  Company
+  branch   String // see BRANCHES in lib/constants.ts
+
+  @@unique([agencyId, company, branch])
+}
+
+// The commission an agency earns on collections in one DPD bucket, from `effectiveFrom` until a newer rule for the same bucket starts.
+// Rules are only ever added, never edited, so past months keep the rate that applied then.
+model AgencyCommissionRule {
+  id            String   @id @default(cuid())
+  agencyId      String
+  agency        Agency   @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  dpdBucket     String // one of DPD_BUCKETS in lib/dpd-bucket.ts ("0-30", "31-60", "61-90", "90+")
+  percentage    Decimal  @db.Decimal(5, 2)
+  effectiveFrom DateTime @db.Date
+  createdById   String?
+  createdAt     DateTime @default(now())
+
+  @@unique([agencyId, dpdBucket, effectiveFrom])
+  @@index([agencyId, effectiveFrom])
+}
+
+enum AgencyPayoutStatus {
+  DRAFT
+  APPROVED
+  PAID
+}
+
+// One agency's statement for one month. Collections are attributed through the allocation that was active on each payment date.
+// Net payable = commission + adjustments (adjustments can be negative, e.g. a clawback for a reversed payment).
+model AgencyPayout {
+  id             String             @id @default(cuid())
+  agencyId       String
+  agency         Agency             @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  month          String // "yyyy-MM"
+  grossCollected Decimal            @db.Decimal(12, 2)
+  commission     Decimal            @db.Decimal(12, 2)
+  adjustments    Decimal            @default(0) @db.Decimal(12, 2)
+  adjustmentNote String?            @db.Text
+  status         AgencyPayoutStatus @default(DRAFT)
+  approvedById   String?
+  approvedAt     DateTime?
+  paidAt         DateTime?
+  createdById    String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@unique([agencyId, month])
+  @@index([status, month])
+}
+
+enum AgencyComplaintStatus {
+  OPEN
+  RESOLVED
+}
+
+// A complaint logged against an agency (e.g. a customer reporting abusive calls), optionally tied to one case.
+model AgencyComplaint {
+  id             String                @id @default(cuid())
+  agencyId       String
+  agency         Agency                @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  loanId         String?
+  description    String                @db.Text
+  status         AgencyComplaintStatus @default(OPEN)
+  raisedById     String
+  resolvedById   String?
+  resolvedAt     DateTime?
+  resolutionNote String?               @db.Text
+  createdAt      DateTime              @default(now())
+
+  @@index([agencyId, status])
 }
 
 model AuditLog {

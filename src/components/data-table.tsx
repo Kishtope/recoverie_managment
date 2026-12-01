@@ -52,10 +52,11 @@ export const DataTable = <T,>({
     selection.onChange(next);
   };
   return (
-  <ScrollArea className={cn("w-full min-w-0 rounded-[18px] border border-border bg-card", className)}>
+  // The Table primitive wraps itself in an overflow-x-auto div; switching that off lets this ScrollArea own the scrolling (one styled scrollbar, no native one).
+  <ScrollArea className={cn("w-full min-w-0 rounded-[18px] border border-border bg-card [&_[data-slot=table-container]]:overflow-visible", className)}>
     <Table>
-      <TableHeader>
-        <TableRow>
+      <TableHeader className="bg-muted/40">
+        <TableRow className="hover:bg-transparent">
           {selection && (
             <TableHead className="w-10">
               <Checkbox aria-label="Select all on this page" checked={allSelected} indeterminate={someSelected && !allSelected} onCheckedChange={(on) => toggle(keys, !!on)} />

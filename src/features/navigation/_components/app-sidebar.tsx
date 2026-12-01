@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BriefcaseIcon, CalendarClockIcon, RocketIcon, LayoutDashboardIcon, MessageSquareTextIcon, PhoneIcon, SettingsIcon, StoreIcon, TrendingUpIcon, TrophyIcon, UploadIcon, UsersIcon } from "lucide-react";
+import { BriefcaseIcon, Building2Icon, CalendarClockIcon, RocketIcon, LayoutDashboardIcon, MessageSquareTextIcon, PhoneIcon, SettingsIcon, StoreIcon, TrendingUpIcon, TrophyIcon, UploadIcon, UsersIcon } from "lucide-react";
 import type { Role } from "@/generated/prisma/client";
 import { isWorkerRole } from "@/lib/constants";
 import { useMe } from "@/features/auth/hooks/use-me";
@@ -35,6 +35,7 @@ const NAV_ITEMS: NavItem[] = [
   { title: "Performance", href: "/performance", icon: TrophyIcon, roles: ["ADMIN", "MANAGER", "AGENCY_OWNER"] },
   { title: "Imports", href: "/imports", icon: UploadIcon, roles: ["ADMIN"] },
   { title: "Retailers", href: "/retailers", icon: StoreIcon, roles: ["ADMIN"] },
+  { title: "Agencies", href: "/agencies", icon: Building2Icon, roles: ["ADMIN"] },
   { title: "Team", href: "/team", icon: UsersIcon, roles: ["ADMIN", "MANAGER", "AGENCY_OWNER"] },
   { title: "Questions", href: "/questions", icon: MessageSquareTextIcon, roles: ["ADMIN"] },
   // TODO: Remove the cut-over page once we have a team management feature. For now, the cut-over page is just a placeholder and not linked anywhere.

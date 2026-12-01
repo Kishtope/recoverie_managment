@@ -2,7 +2,7 @@ import { TriangleAlertIcon } from "lucide-react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import type { ImportRowError } from "../types";
@@ -72,7 +72,7 @@ export const ImportErrorList = ({ errors, total, className }: { errors: ImportRo
             </AccordionTrigger>
             <AccordionContent>
               {/* A fixed height (not a max height) so the viewport has something to overflow and the mouse wheel scrolls it. */}
-              <ScrollArea className={cn("rounded-[18px] border border-border", g.rows.length > SCROLL_AFTER_ROWS && "h-56")}>
+              <ScrollArea className={cn("rounded-[18px] border border-border [&_[data-slot=table-container]]:overflow-visible", g.rows.length > SCROLL_AFTER_ROWS && "h-56")}>
                 <Table>
                   <TableHeader className="sticky top-0 bg-card">
                     <TableRow>
@@ -91,6 +91,7 @@ export const ImportErrorList = ({ errors, total, className }: { errors: ImportRo
                     ))}
                   </TableBody>
                 </Table>
+                <ScrollBar orientation="horizontal" />
               </ScrollArea>
             </AccordionContent>
           </AccordionItem>

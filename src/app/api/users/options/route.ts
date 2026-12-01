@@ -8,7 +8,8 @@ export const GET = async () => {
   if ("error" in auth) return auth.error;
 
   const [agencies, managers, agents] = await Promise.all([
-    prisma.agency.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    // Inactive agencies stay in the list (marked) so editing one of their users never silently drops the agency.
+    prisma.agency.findMany({ select: { id: true, name: true, status: true }, orderBy: { name: "asc" } }),
     prisma.user.findMany({
       where: { status: "ACTIVE", role: { in: ["ADMIN", "MANAGER", "AGENCY_OWNER"] } },
       select: { id: true, name: true, role: true },
@@ -21,5 +22,5 @@ export const GET = async () => {
       orderBy: { name: "asc" },
     }),
   ]);
-  return NextResponse.json({ agencies, managers, agents });
+  return NextResponse.json({ agencies: agencies.map((a) => ({ id: a.id, name: a.status === "INACTIVE" ? `${a.name} (inactive)` : a.name })), managers, agents });
 };
