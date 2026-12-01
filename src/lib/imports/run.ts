@@ -138,7 +138,7 @@ export const executeImport = async ({ type, fileName, userId, rows }: { type: Im
         true,
       );
       checked = v;
-      written = await applyPayments(v.valid as ValidPaymentRow[], run.id);
+      written = await applyPayments(v.valid as ValidPaymentRow[], run.id, userId);
     } else {
       const v = validate(rows, (values) => {
         const r = allocationRowSchema.safeParse(values);

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireUser, loanScopeWhere } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { callingWindowMessage, isWithinCallingWindow } from "@/lib/calling-window";
-import { canDecideSettlement, daysLeft, defaultValidTill, isOfferExpired, waiverPct } from "@/lib/settlement";
+import { canDecideSettlement, daysLeft, defaultValidTill, isOfferExpired, settlementPaid, settlementShortBy, waiverPct } from "@/lib/settlement";
 import { STALE_CALL_HOURS, isWorkerRole } from "@/lib/constants";
 import { checkCallRules } from "@/lib/call-rules";
 import { countCallsToday } from "@/lib/calls-today";
@@ -84,16 +84,21 @@ export const GET = async (_req: Request, ctx: { params: Promise<{ id: string }> 
   const validityDays = await getSetting("settlement.validityDays");
   // A not-yet-expired approved offer keeps the case closed to new requests (an approved offer without a deadline never lapses).
   const liveApproved = l.settlements.some((s) => s.status === "APPROVED" && !isOfferExpired(fromDbDate(s.validTill), today));
+  // The case's payments as plain amounts and days, for working out how much of each offer has been paid.
+  const paymentAmounts = l.payments.map((p) => ({ amount: p.amount.toNumber(), paidOn: fromDbDate(p.paidOn) as string }));
   const settlements = l.settlements.map((s) => {
     const waiver = s.waiverAmount.toNumber();
     const pct = waiverPct(waiver + s.requestedAmount.toNumber(), waiver);
     const pending = s.status === "PENDING";
     const validTill = fromDbDate(s.validTill);
+    // Received so far counts only payments inside the offer's window; shown while it is open or just lapsed.
+    const paid = (s.status === "APPROVED" || s.status === "EXPIRED") && s.decidedAt ? settlementPaid(paymentAmounts, { approvedOn: todayIst(s.decidedAt), validTill }) : null;
     return {
       id: s.id, requestedAmount: s.requestedAmount.toNumber(), waiverAmount: waiver, waiverPct: pct, remarks: s.remarks, status: s.status,
       requestedBy: nameOf.get(s.requestedById) ?? null, decidedBy: s.decidedById ? (nameOf.get(s.decidedById) ?? null) : null,
       decidedAt: s.decidedAt?.toISOString() ?? null, decisionNote: s.decisionNote, createdAt: s.createdAt.toISOString(),
       validTill, daysLeft: s.status === "APPROVED" ? daysLeft(validTill, today) : null, defaultValidTill: pending ? defaultValidTill(today, validityDays) : null,
+      paidAmount: paid, shortBy: paid === null ? null : settlementShortBy(s.requestedAmount.toNumber(), paid), completedAt: fromDbDate(s.completedAt),
       canApprove: pending && canDecideSettlement(auth.user.role, pct, managerLimit),
       canReject: pending && (auth.user.role === "ADMIN" || auth.user.role === "MANAGER"),
     };

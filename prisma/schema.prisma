@@ -549,6 +549,7 @@ model Settlement {
   decidedById     String?
   decidedAt       DateTime?
   decisionNote    String?          @db.Text
+  completedAt     DateTime?        @db.Date // the day the customer's payments covered the offer (set automatically from payments)
   validTill       DateTime?        @db.Date // last day the customer may pay; set on approval (null on offers approved before deadlines existed)
   createdAt       DateTime         @default(now())
 

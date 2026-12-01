@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { canDecideSettlement, daysLeft, defaultValidTill, isOfferExpired, settlementOfferError, validTillError, waiverFor, waiverPct } from "./settlement";
+import { canDecideSettlement, daysLeft, defaultValidTill, isOfferExpired, settlementCovered, settlementOfferError, settlementPaid, settlementShortBy, validTillError, waiverFor, waiverPct } from "./settlement";
 
 test("waiver is the overdue minus the offer, as a percentage of the overdue", () => {
   expect(waiverFor(10000, 7000)).toBe(3000);
@@ -48,4 +48,19 @@ test("days left counts down to 0 on the last day", () => {
   expect(daysLeft("2026-12-01", "2026-12-01")).toBe(0);
   expect(daysLeft("2026-11-30", "2026-12-01")).toBe(-1);
   expect(daysLeft(null, "2026-12-01")).toBeNull();
+});
+
+test("only payments inside the offer's window count towards it", () => {
+  const pays = [{ amount: 1000, paidOn: "2026-11-30" }, { amount: 2000, paidOn: "2026-12-01" }, { amount: 3000, paidOn: "2026-12-08" }, { amount: 4000, paidOn: "2026-12-09" }];
+  expect(settlementPaid(pays, { approvedOn: "2026-12-01", validTill: "2026-12-08" })).toBe(5000);
+  expect(settlementPaid(pays, { approvedOn: "2026-12-01", validTill: null })).toBe(9000); // no deadline: open-ended
+  expect(settlementPaid([], { approvedOn: "2026-12-01", validTill: null })).toBe(0);
+});
+
+test("short by is what is left, never negative; covered compares whole paise", () => {
+  expect(settlementShortBy(35000, 20000)).toBe(15000);
+  expect(settlementShortBy(35000, 40000)).toBe(0);
+  expect(settlementCovered(35000, 35000)).toBe(true);
+  expect(settlementCovered(35000, 34999.99)).toBe(false);
+  expect(settlementCovered(0.3, 0.1 + 0.2)).toBe(true);
 });

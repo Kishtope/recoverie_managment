@@ -5,6 +5,7 @@ import { isWorkerRole } from "@/lib/constants";
 import { fromDbDate, toDbDate, todayIst } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { makeReceiptNo } from "@/lib/receipt";
+import { completeSettlementsFor } from "@/lib/settlement-payments";
 import { recordPaymentSchema } from "@/features/payments/schemas";
 import type { PaymentItem } from "@/features/payments/types";
 
@@ -34,6 +35,9 @@ export const POST = async (req: Request, ctx: { params: Promise<{ id: string }> 
   });
   await logAudit(auth.user.id, "payment.create", "Payment", payment.id, { loanId: id, amount, mode, receiptNo });
 
+  // This payment may be the one that covers an approved settlement; complete it now (a failure here must not lose the saved payment).
+  const settlementCompleted = await completeSettlementsFor([id], { today, userId: auth.user.id }).then((r) => r.completed > 0).catch(() => false);
+
   const item: PaymentItem = { id: payment.id, amount: payment.amount.toNumber(), paidOn: fromDbDate(payment.paidOn) as string, mode: payment.mode, receiptNo: payment.receiptNo, source: "MANUAL" };
-  return NextResponse.json({ payment: item }, { status: 201 });
+  return NextResponse.json({ payment: item, settlementCompleted }, { status: 201 });
 };

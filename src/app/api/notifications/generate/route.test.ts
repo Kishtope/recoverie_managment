@@ -12,7 +12,7 @@ mock.module("@/lib/prisma", () => ({
         { id: "L2", lastOutcome: "PTP", allocations: [{ agentId: "a1" }] },
       ],
     },
-    settlement: { updateMany: async () => ({ count: 3 }) }, // the expiry job that runs alongside
+    settlement: { findMany: async () => [], updateMany: async () => ({ count: 3 }) }, // the reconcile and expiry jobs that run alongside
     notification: {
       createMany: async ({ data, skipDuplicates }: { data: { dedupeKey: string; userId: string; type: string }[]; skipDuplicates: boolean }) => {
         let count = 0;
@@ -49,7 +49,7 @@ test("an empty configured secret never lets anyone in", async () => {
 
 test("the right secret creates a follow-up and a PTP notification, and running again creates nothing new", async () => {
   const first = await (await call("cron-secret")).json();
-  expect(first).toMatchObject({ due: 2, created: 2, expired: 3 });
+  expect(first).toMatchObject({ due: 2, created: 2, completed: 0, expired: 3 });
   expect(rows.map((r) => r.type).sort()).toEqual(["FOLLOW_UP_DUE", "PTP_DUE"]);
   const second = await (await call("cron-secret")).json();
   expect(second).toMatchObject({ due: 2, created: 0 });

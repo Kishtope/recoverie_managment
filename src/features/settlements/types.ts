@@ -15,6 +15,11 @@ export type SettlementItem = {
   validTill: string | null;
   // Days left to pay while APPROVED (0 on the last day, negative once passed); null without a deadline.
   daysLeft: number | null;
+  // Payments received inside the offer's window while APPROVED / EXPIRED, and how much of the agreed amount is still to come; null otherwise.
+  paidAmount: number | null;
+  shortBy: number | null;
+  // The day the payments covered the offer ("yyyy-MM-dd"); set when COMPLETED.
+  completedAt: string | null;
   // Pre-filled deadline for the approve dialog (today + the Admin's validity days); only set while PENDING.
   defaultValidTill: string | null;
   // True when the signed-in user may approve it (an Admin, or a Manager within the Admin's limit).

@@ -37,3 +37,17 @@ export const settlementOfferError = (overdue: number | null, requested: number):
   if (requested >= overdue) return "The offer must be less than the overdue amount, otherwise nothing is waived";
   return null;
 };
+
+// A payment as the settlement rules see it: the amount and the "yyyy-MM-dd" day it was paid.
+export type SettlementPayment = { amount: number; paidOn: string };
+
+// What the customer has paid towards an offer: payments from the approval day on, and (when the offer has a deadline) up to and including it.
+// Anything earlier or later is not for this offer, so a wrong match can never complete it.
+export const settlementPaid = (payments: SettlementPayment[], window: { approvedOn: string; validTill: string | null }) =>
+  round2(payments.filter((p) => p.paidOn >= window.approvedOn && (window.validTill === null || p.paidOn <= window.validTill)).reduce((sum, p) => sum + p.amount, 0));
+
+// How much of the agreed amount is still to come (never negative).
+export const settlementShortBy = (requested: number, paid: number) => round2(Math.max(0, requested - paid));
+
+// True when the payments cover the agreed amount; compared in whole paise so float drift (0.1 + 0.2) cannot block completion.
+export const settlementCovered = (requested: number, paid: number) => Math.round(paid * 100) >= Math.round(requested * 100);

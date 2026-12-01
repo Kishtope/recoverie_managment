@@ -1,15 +1,19 @@
 import { todayIst } from "../src/lib/dates";
 import { generateDueNotifications } from "../src/lib/notifications-job";
 import { prisma } from "../src/lib/prisma";
-import { expireSettlements } from "../src/lib/settlements-job";
+import { expireSettlements, reconcileOpenSettlements } from "../src/lib/settlements-job";
 
 // Creates the day's follow-up-due / PTP-due notifications: `bun scripts/generate-notifications.ts --day=2026-11-17` (default: today, Indian time).
 // Safe to run twice. TODO: decide who runs this every morning (Windows Task Scheduler or the hosting's scheduler), or call
 // POST /api/notifications/generate with the x-cron-secret header instead.
 const day = process.argv.find((a) => a.startsWith("--day="))?.slice(6) ?? todayIst();
-// Also expires approved settlements whose deadline has passed.
-Promise.all([generateDueNotifications(day), expireSettlements(day)])
-  .then(([due, expiry]) => console.log({ ...due, expired: expiry.expired }))
+// Also completes settlements the payments cover, then expires approved ones whose deadline has passed (in that order).
+generateDueNotifications(day)
+  .then(async (due) => {
+    const { completed } = await reconcileOpenSettlements(day);
+    const { expired } = await expireSettlements(day);
+    console.log({ ...due, completed, expired });
+  })
   .catch((error) => {
     console.error(error);
     process.exitCode = 1;

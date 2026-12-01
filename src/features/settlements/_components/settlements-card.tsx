@@ -12,8 +12,10 @@ import { DecideSettlementDialog } from "./decide-settlement-dialog";
 import { RequestSettlementDialog } from "./request-settlement-dialog";
 import type { SettlementItem } from "../types";
 
-// The payment deadline line for an offer: how long is left while approved, when it lapsed once expired, nothing for the rest.
+// The deadline line for an offer: how long is left while approved, when it lapsed once expired, when it was completed; nothing for the rest.
+// How much has come in so far is on its own line (`paidText`).
 const deadlineText = (s: SettlementItem) => {
+  if (s.status === "COMPLETED" && s.completedAt) return `Completed on ${format(new Date(s.completedAt), "dd MMM yyyy")}`;
   if (s.status === "APPROVED") {
     if (!s.validTill) return "No deadline";
     const left = s.daysLeft ?? 0;
@@ -22,6 +24,12 @@ const deadlineText = (s: SettlementItem) => {
   if (s.status === "EXPIRED" && s.validTill) return `Expired on ${format(new Date(s.validTill), "dd MMM yyyy")}`;
   return null;
 };
+
+// How much of the agreed amount has been received, and what is still short; only while an offer is open or has just lapsed.
+const paidText = (s: SettlementItem) =>
+  s.paidAmount === null || s.shortBy === null || (s.status === "EXPIRED" && s.paidAmount === 0)
+    ? null
+    : `Received ${formatInr(s.paidAmount)} of ${formatInr(s.requestedAmount)}${s.shortBy > 0 ? ` · ${formatInr(s.shortBy)} short` : ""}`;
 
 // Badge per status: waiting is neutral, approved and completed are green, rejected is red, expired is muted.
 const StatusBadge = ({ status }: { status: SettlementItem["status"] }) =>
@@ -96,6 +104,7 @@ export const SettlementsCard = ({
                   {s.decidedBy && s.decidedAt ? ` · ${s.status === "REJECTED" ? "rejected" : "approved"} by ${s.decidedBy} on ${format(new Date(s.decidedAt), "dd MMM yyyy")}` : ""}
                 </p>
                 {deadlineText(s) && <p className="text-xs font-medium">{deadlineText(s)}</p>}
+                {paidText(s) && <p className="text-xs text-muted-foreground">{paidText(s)}</p>}
                 {s.remarks && <p>{s.remarks}</p>}
                 {s.decisionNote && <p className="text-muted-foreground">Decision note: {s.decisionNote}</p>}
                 {s.status === "PENDING" && (s.canApprove || s.canReject) && (
