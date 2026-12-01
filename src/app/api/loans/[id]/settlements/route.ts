@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { requireUser, ownCaseWhere } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
-import { settlementOfferError, waiverFor } from "@/lib/settlement";
+import { fromDbDate, todayIst } from "@/lib/dates";
+import { isOfferExpired, settlementOfferError, waiverFor } from "@/lib/settlement";
 import { requestSettlementSchema } from "@/features/settlements/schemas";
 
 // An agent or recruiter asks for a one-time settlement on a case allocated to them: the customer pays `requestedAmount`, the rest of the
@@ -18,12 +19,15 @@ export const POST = async (req: Request, ctx: { params: Promise<{ id: string }> 
 
   const loan = await prisma.loan.findFirst({
     where: { AND: [{ id }, ownCaseWhere(auth.user.id)] },
-    select: { status: true, overdueAmount: true, escalatedAt: true, settlements: { where: { status: "PENDING" }, select: { id: true }, take: 1 } },
+    select: { status: true, overdueAmount: true, escalatedAt: true, settlements: { where: { status: { in: ["PENDING", "APPROVED"] } }, select: { status: true, validTill: true } } },
   });
   if (!loan) return NextResponse.json({ error: "Case not found" }, { status: 404 });
   if (loan.status === "CLOSED") return NextResponse.json({ error: "This loan is closed" }, { status: 409 });
   if (loan.escalatedAt) return NextResponse.json({ error: "This case is in dispute. Settlements are paused until a manager resolves it" }, { status: 409 });
-  if (loan.settlements.length) return NextResponse.json({ error: "A settlement request is already waiting for a decision" }, { status: 409 });
+  if (loan.settlements.some((s) => s.status === "PENDING")) return NextResponse.json({ error: "A settlement request is already waiting for a decision" }, { status: 409 });
+  // An approved offer blocks a new one until it expires (an offer without a deadline never does).
+  const today = todayIst();
+  if (loan.settlements.some((s) => !isOfferExpired(fromDbDate(s.validTill), today))) return NextResponse.json({ error: "An approved settlement is still open on this case" }, { status: 409 });
 
   const overdue = loan.overdueAmount?.toNumber() ?? null;
   const offerError = settlementOfferError(overdue, requestedAmount);

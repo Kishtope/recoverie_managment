@@ -8,7 +8,7 @@ import { decideSettlement } from "../api";
 export const useDecideSettlement = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (vars: Parameters<typeof decideSettlement>[0] & { loanId: string }) => decideSettlement({ settlementId: vars.settlementId, decision: vars.decision, note: vars.note }),
+    mutationFn: (vars: Parameters<typeof decideSettlement>[0] & { loanId: string }) => decideSettlement({ settlementId: vars.settlementId, decision: vars.decision, note: vars.note, validTill: vars.validTill }),
     mutationKey: ["decide-settlement"],
     onSuccess: (_result, vars) => {
       queryClient.invalidateQueries({ queryKey: ["get-loan", vars.loanId] });

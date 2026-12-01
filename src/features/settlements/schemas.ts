@@ -8,8 +8,12 @@ export const requestSettlementSchema = z.object({
 export type RequestSettlementInput = z.infer<typeof requestSettlementSchema>;
 
 // Body of POST /api/settlements/[id]/decision.
-export const decideSettlementSchema = z.object({
-  decision: z.enum(["APPROVED", "REJECTED"]),
-  note: z.string().trim().max(500, "At most 500 characters").optional(),
-});
+// Approving needs the last day the customer may pay (`validTill`); the server checks the range, this only checks it is present.
+export const decideSettlementSchema = z
+  .object({
+    decision: z.enum(["APPROVED", "REJECTED"]),
+    note: z.string().trim().max(500, "At most 500 characters").optional(),
+    validTill: z.string().optional(),
+  })
+  .refine((v) => v.decision !== "APPROVED" || !!v.validTill, { message: "Pick the last day the customer can pay", path: ["validTill"] });
 export type DecideSettlementInput = z.infer<typeof decideSettlementSchema>;

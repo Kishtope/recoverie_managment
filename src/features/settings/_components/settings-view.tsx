@@ -18,13 +18,14 @@ import { useGetSettings, useUpdateSettings } from "../hooks/use-settings";
 import { updateSettingsSchema } from "../schemas";
 
 // Raw form text; converted to numbers only when validating on submit.
-type Values = { tries: string; grace: string; target: string; settlementLimit: string };
+type Values = { tries: string; grace: string; target: string; settlementLimit: string; settlementValidity: string };
 
 // Form text for the current settings.
 const toValues = (s: SettingValues): Values => ({
   tries: String(s["followUp.notReachableTries"]),
   grace: String(s["ptp.graceDays"]),
   settlementLimit: String(s["settlement.managerLimitPct"]),
+  settlementValidity: String(s["settlement.validityDays"]),
   target: s["dashboard.monthlyTargetPct"] === null ? "" : String(s["dashboard.monthlyTargetPct"]),
 });
 
@@ -85,6 +86,7 @@ const SettingsForm = ({ initial }: { initial: SettingValues }) => {
       "followUp.notReachableTries": num(values.tries),
       "ptp.graceDays": num(values.grace),
       "settlement.managerLimitPct": num(values.settlementLimit),
+      "settlement.validityDays": num(values.settlementValidity),
       "dashboard.monthlyTargetPct": num(values.target) ?? null,
     });
     if (!parsed.success) {
@@ -93,6 +95,7 @@ const SettingsForm = ({ initial }: { initial: SettingValues }) => {
         path[0] === "followUp.notReachableTries" ? "tries"
           : path[0] === "ptp.graceDays" ? "grace"
           : path[0] === "settlement.managerLimitPct" ? "settlementLimit"
+          : path[0] === "settlement.validityDays" ? "settlementValidity"
             : "target";
       setErrors(Object.fromEntries(parsed.error.issues.map((i) => [fieldOf(i.path), i.message])));
       return;
@@ -109,8 +112,10 @@ const SettingsForm = ({ initial }: { initial: SettingValues }) => {
         <NumberField id="grace" label="PTP grace days" unit="days" value={values.grace} error={errors.grace} onChange={set("grace")} hint="A promise to pay counts as broken only after the promised day plus these days." />
       </Section>
 
-      <Section icon={BadgePercentIcon} title="Settlements" description="How much of an overdue amount a Manager may waive without an Admin.">
+      <Section icon={BadgePercentIcon} title="Settlements" description="How much of an overdue amount a Manager may waive without an Admin, and how long an approved offer stays open.">
         <NumberField id="settlementLimit" label="Manager approval limit" unit="% waived" value={values.settlementLimit} error={errors.settlementLimit} onChange={set("settlementLimit")} hint="A Manager can approve a settlement that waives up to this share of the overdue amount. Anything above needs an Admin." />
+        <Separator />
+        <NumberField id="settlementValidity" label="Offer validity" unit="days" value={values.settlementValidity} error={errors.settlementValidity} onChange={set("settlementValidity")} hint="The pre-filled deadline when approving a settlement: today plus this many days. The approver can change it. If the customer has not paid by then, the offer expires." />
       </Section>
 
       <Section icon={LayoutDashboardIcon} title="Dashboard" description="What the collection chart is measured against.">

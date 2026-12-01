@@ -531,6 +531,8 @@ enum SettlementStatus {
   PENDING
   APPROVED
   REJECTED
+  EXPIRED // approved but the customer did not pay by validTill (set by the morning job)
+  COMPLETED // approved and paid in full (set from Phase 2)
 }
 
 // A one-time settlement offer on a loan: the customer pays `requestedAmount` and the rest of the overdue (`waiverAmount`) is waived.
@@ -547,10 +549,12 @@ model Settlement {
   decidedById     String?
   decidedAt       DateTime?
   decisionNote    String?          @db.Text
+  validTill       DateTime?        @db.Date // last day the customer may pay; set on approval (null on offers approved before deadlines existed)
   createdAt       DateTime         @default(now())
 
   @@index([loanId, status])
   @@index([status, createdAt])
+  @@index([status, validTill])
 }
 
 // A monthly goal for one caller or recruiter: money to recover and / or cases to resolve. Either can be left empty. Set by an Admin or Manager.

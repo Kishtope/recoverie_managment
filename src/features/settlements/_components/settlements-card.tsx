@@ -12,12 +12,27 @@ import { DecideSettlementDialog } from "./decide-settlement-dialog";
 import { RequestSettlementDialog } from "./request-settlement-dialog";
 import type { SettlementItem } from "../types";
 
-// Badge per status: waiting is neutral, approved is green, rejected is red.
+// The payment deadline line for an offer: how long is left while approved, when it lapsed once expired, nothing for the rest.
+const deadlineText = (s: SettlementItem) => {
+  if (s.status === "APPROVED") {
+    if (!s.validTill) return "No deadline";
+    const left = s.daysLeft ?? 0;
+    return `Pay by ${format(new Date(s.validTill), "dd MMM yyyy")} · ${left <= 0 ? "last day today" : left === 1 ? "1 day left" : `${left} days left`}`;
+  }
+  if (s.status === "EXPIRED" && s.validTill) return `Expired on ${format(new Date(s.validTill), "dd MMM yyyy")}`;
+  return null;
+};
+
+// Badge per status: waiting is neutral, approved and completed are green, rejected is red, expired is muted.
 const StatusBadge = ({ status }: { status: SettlementItem["status"] }) =>
   status === "APPROVED" ? (
     <Badge className="bg-success text-success-foreground">Approved</Badge>
+  ) : status === "COMPLETED" ? (
+    <Badge className="bg-success text-success-foreground">Completed</Badge>
   ) : status === "REJECTED" ? (
     <Badge variant="destructive">Rejected</Badge>
+  ) : status === "EXPIRED" ? (
+    <Badge variant="outline">Expired</Badge>
   ) : (
     <Badge variant="secondary">Waiting</Badge>
   );
@@ -78,8 +93,9 @@ export const SettlementsCard = ({
                 </div>
                 <p className="text-xs text-muted-foreground">
                   Asked by {s.requestedBy ?? "unknown"} on {format(new Date(s.createdAt), "dd MMM yyyy")}
-                  {s.decidedBy && s.decidedAt ? ` · ${s.status === "APPROVED" ? "approved" : "rejected"} by ${s.decidedBy} on ${format(new Date(s.decidedAt), "dd MMM yyyy")}` : ""}
+                  {s.decidedBy && s.decidedAt ? ` · ${s.status === "REJECTED" ? "rejected" : "approved"} by ${s.decidedBy} on ${format(new Date(s.decidedAt), "dd MMM yyyy")}` : ""}
                 </p>
+                {deadlineText(s) && <p className="text-xs font-medium">{deadlineText(s)}</p>}
                 {s.remarks && <p>{s.remarks}</p>}
                 {s.decisionNote && <p className="text-muted-foreground">Decision note: {s.decisionNote}</p>}
                 {s.status === "PENDING" && (s.canApprove || s.canReject) && (

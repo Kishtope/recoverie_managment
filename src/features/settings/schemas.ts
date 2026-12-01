@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SETTLEMENT_MAX_VALIDITY_DAYS } from "@/lib/constants";
 
 // Body of PUT /api/settings: any subset of the settings; every present value is validated. Numbers arrive as numbers (the form converts).
 export const updateSettingsSchema = z
@@ -12,6 +13,7 @@ export const updateSettingsSchema = z
     "followUp.notReachableTries": z.number({ error: "Enter a number" }).int("Whole numbers only").min(1, "At least 1").max(10, "At most 10"),
     "ptp.graceDays": z.number({ error: "Enter a number" }).int("Whole numbers only").min(0, "0 or more").max(30, "At most 30"),
     "settlement.managerLimitPct": z.number({ error: "Enter a percentage" }).min(0, "0 to 100").max(100, "0 to 100"),
+    "settlement.validityDays": z.number({ error: "Enter a number" }).int("Whole numbers only").min(1, "At least 1").max(SETTLEMENT_MAX_VALIDITY_DAYS, `At most ${SETTLEMENT_MAX_VALIDITY_DAYS}`),
     "dashboard.monthlyTargetPct": z.number({ error: "Enter a percentage" }).min(0, "0 to 100").max(100, "0 to 100").nullable(),
   })
   .partial()

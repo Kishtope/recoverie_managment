@@ -1,92 +1,158 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useState, type ReactNode } from "react";
 import { format, parse } from "date-fns";
-import { BuildingIcon, CalendarDaysIcon, FingerprintIcon, HashIcon, MapPinIcon, PhoneCallIcon, PhoneIcon, StoreIcon, UsersIcon, type LucideIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, MapPinIcon, PhoneCallIcon, PhoneIcon, UsersIcon } from "lucide-react";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
 import type { LoanDetail } from "../types";
 
-// One line of a details list: a round icon, a small label, and the value (empty values show "-"). `mono` is for ids that should stay readable character by character.
-const DetailRow = ({ icon: Icon, label, children, mono }: { icon: LucideIcon; label: string; children: ReactNode; mono?: boolean }) => (
-  <div className="flex min-w-0 items-start gap-3 py-3 first:pt-0 last:pb-0">
-    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
-      <Icon className="size-4" aria-hidden />
-    </span>
-    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-      <dt className="kicker text-muted-foreground">{label}</dt>
-      <dd className={mono ? "font-mono text-xs wrap-break-word" : "text-sm font-medium wrap-break-word"}>
-        {children === null || children === undefined || children === "" ? <span className="font-normal text-muted-foreground">-</span> : children}
-      </dd>
+// Up to two initials from a full name for the customer avatar.
+const getInitials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("") || "?";
+
+// One contact line on the navy panel: icon, small label, then the value in a larger size so numbers are easy to read aloud.
+const ContactRow = ({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) => (
+  <div className="flex min-w-0 items-start gap-3">
+    <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-white/80 [&_svg]:size-4">{icon}</span>
+    <div className="flex min-w-0 flex-col">
+      <dt className="text-xs text-white/60">{label}</dt>
+      <dd className="wrap-break-word text-base font-medium">{children || <span className="text-white/50">-</span>}</dd>
     </div>
   </div>
 );
 
-// A titled half of the card: the heading, then its rows divided by hairlines so a long list stays easy to scan.
-const Half = ({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) => (
-  <section className="flex min-w-0 flex-col gap-4 p-5 md:p-6">
-    <div className="flex items-center justify-between gap-2">
-      <h2 className="text-xl">{title}</h2>
-      {aside}
-    </div>
-    {children}
-  </section>
+// One table row on the loan side: label on the left, value right-aligned. Empty values show "-".
+const LoanRow = ({ label, children, mono }: { label: string; children: ReactNode; mono?: boolean }) => (
+  <TableRow>
+    <TableCell className="w-1/3 text-muted-foreground">{label}</TableCell>
+    <TableCell className={cn("text-right whitespace-normal wrap-break-word", mono ? "font-mono text-xs" : "font-medium")}>
+      {children || <span className="font-normal text-muted-foreground">-</span>}
+    </TableCell>
+  </TableRow>
 );
+
+// Copies a value and swaps the icon for a tick for a moment, so the click visibly did something.
+const CopyButton = ({ value, label, className }: { value: string; label: string; className?: string }) => {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      className={className}
+      aria-label={copied ? `${label} copied` : `Copy ${label}`}
+      onClick={() => {
+        navigator.clipboard?.writeText(value).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        });
+      }}
+    >
+      {copied ? <CheckIcon /> : <CopyIcon />}
+    </Button>
+  );
+};
 
 /**
  * @component CaseDetailsCard
- * @description Customer and loan details in one panel, side by side on wide screens and stacked on phones. Each fact is a labelled row with an
- * icon; the customer's references sit below as small contact tiles. Everything is read-only, and mobile numbers arrive already masked.
+ * @description Customer and loan details as one two-tone card. The customer is a navy panel (who to call: name, numbers, address, references); the loan is a light statement with the loan ID as
+ * its headline and the remaining facts in a table. Layout follows the card's own width (container query), so it stacks inside a narrow tab and splits when there is room.
  * @param loan The case from the detail route.
  */
 export const CaseDetailsCard = ({ loan }: { loan: LoanDetail }) => {
   const { customer, retailer } = loan;
   const place = [customer.area, customer.pin].filter(Boolean).join(" · ");
+  const active = loan.status === "ACTIVE";
+  const disbursed = loan.disbursedOn ? format(parse(loan.disbursedOn, "yyyy-MM-dd", new Date()), "dd MMM yyyy") : null;
+
   return (
-    <Card className="gap-0 py-0">
-      <CardContent className="grid min-w-0 divide-y divide-border p-0 md:grid-cols-2 md:divide-x md:divide-y-0">
-        <Half title="Customer">
-          <dl className="flex flex-col divide-y divide-border">
-            <DetailRow icon={PhoneIcon} label="Mobile">{customer.mobilePrimary}</DetailRow>
-            <DetailRow icon={PhoneCallIcon} label="Alternate">{customer.mobileAlt}</DetailRow>
-            <DetailRow icon={MapPinIcon} label="Address">
+    <Card className="@container gap-0 overflow-hidden py-0">
+      <div className="grid min-w-0 @2xl:grid-cols-[5fr_6fr]">
+        {/* Customer: the navy panel. */}
+        <section className="flex min-w-0 flex-col gap-6 bg-brand-navy p-6 text-white">
+          <div className="flex items-center gap-3.5">
+            <Avatar className="size-14">
+              <AvatarFallback className="bg-brand-orange font-heading text-xl text-brand-navy">{getInitials(customer.name)}</AvatarFallback>
+            </Avatar>
+            <div className="flex min-w-0 flex-col">
+              <h2 className="truncate text-2xl text-white">{customer.name}</h2>
+              <span className="text-sm text-white/60">Customer</span>
+            </div>
+          </div>
+
+          <dl className="flex flex-col gap-4">
+            <ContactRow icon={<PhoneIcon aria-hidden />} label="Mobile">{customer.mobilePrimary}</ContactRow>
+            <ContactRow icon={<PhoneCallIcon aria-hidden />} label="Alternate">{customer.mobileAlt}</ContactRow>
+            <ContactRow icon={<MapPinIcon aria-hidden />} label="Address">
               {customer.address}
-              {place && <span className="block text-xs font-normal text-muted-foreground">{place}</span>}
-            </DetailRow>
+              {place && <span className="block text-sm font-normal text-white/60">{place}</span>}
+            </ContactRow>
           </dl>
+
           {customer.references.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <h3 className="kicker flex items-center gap-1.5 text-muted-foreground">
-                <UsersIcon className="size-3.5" aria-hidden />
+            <div className="flex flex-col gap-2 border-t border-white/15 pt-5">
+              <h3 className="flex items-center gap-1.5 text-sm font-medium text-white/80">
+                <UsersIcon className="size-4" aria-hidden />
                 References
               </h3>
-              <ul className="grid gap-2 sm:grid-cols-2">
+              <ul className="flex flex-col gap-2">
                 {customer.references.map((r, i) => (
-                  <li key={i} className="flex min-w-0 flex-col rounded-[14px] border border-border px-3 py-2 text-sm">
+                  <li key={i} className="flex min-w-0 items-center justify-between gap-3 rounded-[14px] bg-white/10 px-3.5 py-2.5 text-sm">
                     <span className="truncate font-medium">{r.name || "-"}</span>
-                    <span className="truncate text-xs text-muted-foreground">{[r.relation, r.mobile].filter(Boolean).join(" · ") || "-"}</span>
+                    <span className="shrink-0 text-xs text-white/65">{[r.relation, r.mobile].filter(Boolean).join(" · ") || "-"}</span>
                   </li>
                 ))}
               </ul>
             </div>
           )}
-        </Half>
+        </section>
 
-        <Half title="Loan" aside={<Badge variant={loan.status === "ACTIVE" ? "secondary" : "outline"}>{loan.status === "ACTIVE" ? "Active" : "Closed"}</Badge>}>
-          <dl className="flex flex-col divide-y divide-border">
-            <DetailRow icon={FingerprintIcon} label="Loan ID" mono>{loan.agreementNo}</DetailRow>
-            <DetailRow icon={HashIcon} label="Case ID" mono>{loan.id}</DetailRow>
-            <DetailRow icon={BuildingIcon} label="Company and branch">{`${loan.company} · ${loan.branch}`}</DetailRow>
-            <DetailRow icon={CalendarDaysIcon} label="Disbursed on">{loan.disbursedOn ? format(parse(loan.disbursedOn, "yyyy-MM-dd", new Date()), "dd MMM yyyy") : null}</DetailRow>
-            <DetailRow icon={StoreIcon} label="Retailer">
+        {/* Loan: the statement table. */}
+        <section className="flex min-w-0 flex-col gap-5 p-6">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="text-sm text-muted-foreground">Loan ID</span>
+              <div className="flex min-w-0 items-center gap-1">
+                <span className="truncate font-mono text-xl font-semibold tracking-tight">{loan.agreementNo}</span>
+                <CopyButton value={loan.agreementNo} label="loan ID" />
+              </div>
+            </div>
+            <Badge variant={active ? "secondary" : "outline"}>{active ? "Active" : "Closed"}</Badge>
+          </div>
+
+          <Table>
+            <TableBody>
+            <LoanRow label="Company">{loan.company}</LoanRow>
+            <LoanRow label="Branch">{loan.branch}</LoanRow>
+            <LoanRow label="Disbursed on">{disbursed}</LoanRow>
+            <LoanRow label="Retailer">
               {retailer ? (
                 <>
                   {retailer.name} ({retailer.code})
                   <span className="block text-xs font-normal text-muted-foreground">{[retailer.city, retailer.mobile].filter(Boolean).join(" · ")}</span>
                 </>
               ) : null}
-            </DetailRow>
-          </dl>
-        </Half>
-      </CardContent>
+            </LoanRow>
+            <LoanRow label="Case ID" mono>
+              <span className="inline-flex max-w-full items-center gap-1">
+                <span className="min-w-0 break-all">{loan.id}</span>
+                <CopyButton value={loan.id} label="case ID" className="size-6" />
+              </span>
+            </LoanRow>
+            </TableBody>
+          </Table>
+        </section>
+      </div>
     </Card>
   );
 };

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireUser, loanScopeWhere } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { callingWindowMessage, isWithinCallingWindow } from "@/lib/calling-window";
-import { canDecideSettlement, waiverPct } from "@/lib/settlement";
+import { canDecideSettlement, daysLeft, defaultValidTill, isOfferExpired, waiverPct } from "@/lib/settlement";
 import { STALE_CALL_HOURS, isWorkerRole } from "@/lib/constants";
 import { checkCallRules } from "@/lib/call-rules";
 import { countCallsToday } from "@/lib/calls-today";
@@ -81,14 +81,19 @@ export const GET = async (_req: Request, ctx: { params: Promise<{ id: string }> 
   const people = await prisma.user.findMany({ where: { id: { in: l.settlements.flatMap((s) => [s.requestedById, s.decidedById ?? ""]).filter(Boolean) } }, select: { id: true, name: true } });
   const nameOf = new Map(people.map((p) => [p.id, p.name]));
   const managerLimit = await getSetting("settlement.managerLimitPct");
+  const validityDays = await getSetting("settlement.validityDays");
+  // A not-yet-expired approved offer keeps the case closed to new requests (an approved offer without a deadline never lapses).
+  const liveApproved = l.settlements.some((s) => s.status === "APPROVED" && !isOfferExpired(fromDbDate(s.validTill), today));
   const settlements = l.settlements.map((s) => {
     const waiver = s.waiverAmount.toNumber();
     const pct = waiverPct(waiver + s.requestedAmount.toNumber(), waiver);
     const pending = s.status === "PENDING";
+    const validTill = fromDbDate(s.validTill);
     return {
       id: s.id, requestedAmount: s.requestedAmount.toNumber(), waiverAmount: waiver, waiverPct: pct, remarks: s.remarks, status: s.status,
       requestedBy: nameOf.get(s.requestedById) ?? null, decidedBy: s.decidedById ? (nameOf.get(s.decidedById) ?? null) : null,
       decidedAt: s.decidedAt?.toISOString() ?? null, decisionNote: s.decisionNote, createdAt: s.createdAt.toISOString(),
+      validTill, daysLeft: s.status === "APPROVED" ? daysLeft(validTill, today) : null, defaultValidTill: pending ? defaultValidTill(today, validityDays) : null,
       canApprove: pending && canDecideSettlement(auth.user.role, pct, managerLimit),
       canReject: pending && (auth.user.role === "ADMIN" || auth.user.role === "MANAGER"),
     };
@@ -119,7 +124,7 @@ export const GET = async (_req: Request, ctx: { params: Promise<{ id: string }> 
     payments: l.payments.map((p) => ({ id: p.id, amount: p.amount.toNumber(), paidOn: fromDbDate(p.paidOn) as string, mode: p.mode, receiptNo: p.receiptNo, source: p.source === "MANUAL" ? ("MANUAL" as const) : ("IMPORT" as const) })),
     settlements,
     canRecordPayment: l.status === "ACTIVE" && (canAddOutcome || !isWorkerRole(auth.user.role)),
-    canRequestSettlement: canAddOutcome && !l.escalatedAt && !settlements.some((s) => s.status === "PENDING"),
+    canRequestSettlement: canAddOutcome && !l.escalatedAt && !liveApproved && !settlements.some((s) => s.status === "PENDING"),
     canManageCompliance: !isWorkerRole(auth.user.role),
     customer: {
       name: l.customer.name,

@@ -5,12 +5,18 @@ export type SettlementItem = {
   waiverAmount: number;
   waiverPct: number;
   remarks: string | null;
-  status: "PENDING" | "APPROVED" | "REJECTED";
+  status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "COMPLETED";
   requestedBy: string | null; // name
   decidedBy: string | null; // name
   decidedAt: string | null;
   decisionNote: string | null;
   createdAt: string;
+  // Last day the customer may pay ("yyyy-MM-dd"); null on offers approved before deadlines existed.
+  validTill: string | null;
+  // Days left to pay while APPROVED (0 on the last day, negative once passed); null without a deadline.
+  daysLeft: number | null;
+  // Pre-filled deadline for the approve dialog (today + the Admin's validity days); only set while PENDING.
+  defaultValidTill: string | null;
   // True when the signed-in user may approve it (an Admin, or a Manager within the Admin's limit).
   canApprove: boolean;
   // True when the signed-in user may reject it (Admin or Manager).

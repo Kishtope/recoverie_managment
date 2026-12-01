@@ -1,5 +1,6 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import { NextResponse } from "next/server";
+import { addDays, todayIst } from "@/lib/dates";
 
 // Fakes: one settlement; a Manager's limit is 20%. The overdue was 10,000: waiver 1,500 (15%) or 3,000 (30%).
 let role = "MANAGER";
@@ -7,6 +8,9 @@ let settlement: { status: string; waiverAmount: { toNumber: () => number }; requ
 let updateCount = 1;
 const updates: unknown[] = [];
 const audits: string[] = [];
+
+// Deadlines relative to today (Indian time), as the route validates them.
+const inDays = (n: number) => addDays(todayIst(), n);
 
 const settle = (waiver: number, status = "PENDING") => ({ status, waiverAmount: { toNumber: () => waiver }, requestedAmount: { toNumber: () => 10000 - waiver }, loanId: "L1" });
 
@@ -39,24 +43,24 @@ beforeEach(() => {
 
 test("an agent cannot decide (403)", async () => {
   role = "AGENT";
-  expect((await post({ decision: "APPROVED" })).status).toBe(403);
+  expect((await post({ decision: "APPROVED", validTill: inDays(7) })).status).toBe(403);
 });
 
 test("a Manager approves a waiver within the limit", async () => {
-  expect((await post({ decision: "APPROVED", note: "ok" })).status).toBe(200);
-  expect(updates).toEqual([expect.objectContaining({ status: "APPROVED", decisionNote: "ok" })]);
+  expect((await post({ decision: "APPROVED", note: "ok", validTill: inDays(7) })).status).toBe(200);
+  expect(updates).toEqual([expect.objectContaining({ status: "APPROVED", decisionNote: "ok", validTill: new Date(`${inDays(7)}T00:00:00.000Z`) })]);
   expect(audits).toEqual(["settlement.approve"]);
 });
 
 test("a Manager cannot approve a waiver above the limit, but can reject it; an Admin can approve it", async () => {
   settlement = settle(3000);
-  const res = await post({ decision: "APPROVED" });
+  const res = await post({ decision: "APPROVED", validTill: inDays(7) });
   expect(res.status).toBe(403);
   expect((await res.json()).error).toContain("Admin");
   expect(updates).toHaveLength(0);
   expect((await post({ decision: "REJECTED" })).status).toBe(200);
   role = "ADMIN";
-  expect((await post({ decision: "APPROVED" })).status).toBe(200);
+  expect((await post({ decision: "APPROVED", validTill: inDays(7) })).status).toBe(200);
 });
 
 test("an already decided request is a 409, also when two people decide at once", async () => {
@@ -64,6 +68,21 @@ test("an already decided request is a 409, also when two people decide at once",
   expect((await post({ decision: "REJECTED" })).status).toBe(409);
   settlement = settle(1500);
   updateCount = 0; // someone else got there between the read and the write
-  expect((await post({ decision: "APPROVED" })).status).toBe(409);
+  expect((await post({ decision: "APPROVED", validTill: inDays(7) })).status).toBe(409);
   expect(audits).toHaveLength(0);
+});
+
+test("approving needs a deadline that is today or later and at most 60 days away", async () => {
+  expect((await post({ decision: "APPROVED" })).status).toBe(400); // missing
+  expect((await post({ decision: "APPROVED", validTill: inDays(-1) })).status).toBe(400); // past
+  expect((await post({ decision: "APPROVED", validTill: inDays(61) })).status).toBe(400); // too far
+  expect((await post({ decision: "APPROVED", validTill: "soon" })).status).toBe(400); // not a date
+  expect(updates).toHaveLength(0);
+  expect((await post({ decision: "APPROVED", validTill: inDays(0) })).status).toBe(200); // last day may be today
+  expect((await post({ decision: "APPROVED", validTill: inDays(60) })).status).toBe(200);
+});
+
+test("rejecting needs no deadline and stores none", async () => {
+  expect((await post({ decision: "REJECTED" })).status).toBe(200);
+  expect(updates).toEqual([expect.objectContaining({ status: "REJECTED", validTill: null })]);
 });
