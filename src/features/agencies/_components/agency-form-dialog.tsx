@@ -5,7 +5,7 @@ import { MailIcon, PhoneIcon } from "lucide-react";
 import { DatePicker } from "@/components/date-picker";
 import { FormDialog } from "@/components/form-dialog";
 import { FormSelect } from "@/components/form-select";
-import { MultiSelect } from "@/components/multi-select";
+import { MultiCombobox } from "@/components/multi-combobox";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -242,13 +242,13 @@ export const AgencyFormDialog = ({ open, onOpenChange, agency }: { open: boolean
                         {picked.length === BRANCHES.length ? "Clear" : "Select all"}
                       </Button>
                     </div>
-                    <MultiSelect
+                    <MultiCombobox
                       id={`agency-access-${company}`}
                       value={picked}
                       onChange={(branches) => setCompanyBranches(company, branches)}
                       options={BRANCHES.map((branch) => ({ value: branch, label: branch }))}
-                      placeholder="No access"
-                      allLabel="All branches"
+                      placeholder="Search branches"
+                      emptyLabel="No branch matches"
                     />
                   </Field>
                 );

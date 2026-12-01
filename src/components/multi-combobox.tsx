@@ -91,7 +91,7 @@ export const MultiCombobox = ({
           </div>
         )}
         <ComboboxEmpty>{emptyLabel}</ComboboxEmpty>
-        <ComboboxList>
+        <ComboboxList className="[scrollbar-color:var(--muted-foreground)_transparent]! [scrollbar-width:thin]!">
           {(o: Option) => (
             <ComboboxItem key={o.value} value={o}>
               {o.label}

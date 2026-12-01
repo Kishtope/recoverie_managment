@@ -4,7 +4,7 @@ import { useState } from "react";
 import { FormDialog } from "@/components/form-dialog";
 import { Button } from "@/components/ui/button";
 import { FormSelect } from "@/components/form-select";
-import { MultiSelect } from "@/components/multi-select";
+import { MultiCombobox } from "@/components/multi-combobox";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PasswordGeneratorInput } from "@/components/password-generator-input";
@@ -170,13 +170,13 @@ export const TeamFormDialog = ({
                         {picked.length === BRANCHES.length ? "Clear" : "Select all"}
                       </Button>
                     </div>
-                    <MultiSelect
+                    <MultiCombobox
                       id={`access-${company}`}
                       value={picked}
                       onChange={(branches) => setCompanyBranches(company, branches)}
                       options={BRANCHES.map((branch) => ({ value: branch, label: branch }))}
-                      placeholder="No access"
-                      allLabel="All branches"
+                      placeholder="Search branches"
+                      emptyLabel="No branch matches"
                     />
                   </Field>
                 );

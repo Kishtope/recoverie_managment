@@ -16,6 +16,7 @@ export const agencyMembersColumns: DataTableColumn<AgencyMember>[] = [
           <AvatarFallback>{getInitials(m.name)}</AvatarFallback>
         </Avatar>
         <span className="truncate font-medium">{m.name}</span>
+        {m.role === "AGENCY_OWNER" && <Badge variant="outline">Owner</Badge>}
       </div>
     ),
   },
