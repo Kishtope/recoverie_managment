@@ -28,7 +28,7 @@ export type OverdueLoan = {
   totalOutstanding: number | null;
   totalPaid: number | null;
   lastPaymentOn: Date | null;
-  branch: string;
+  branch: string | null;
   customer: {
     name: string;
     mobilePrimary: string | null;

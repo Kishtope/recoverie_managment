@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { requireUser, loanScopeWhere } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { callingWindowMessage, isWithinCallingWindow } from "@/lib/calling-window";
-import { approvalBlock, canDecideSettlement, daysLeft, defaultValidTill, isOfferExpired, managerLimitFor, settlementPaid, settlementShortBy, waiverPct } from "@/lib/settlement";
 import { STALE_CALL_HOURS, isWorkerRole } from "@/lib/constants";
 import { checkCallRules } from "@/lib/call-rules";
 import { countCallsToday } from "@/lib/calls-today";
@@ -37,7 +36,6 @@ export const GET = async (_req: Request, ctx: { params: Promise<{ id: string }> 
       customer: { include: { retailer: { select: { id: true, code: true, name: true, city: true, mobile: true } } } },
       allocations: { where: { active: true }, take: 1, select: { assignedOn: true, agent: { select: { id: true, name: true, role: true } } } },
       dispositions: { orderBy: { createdAt: "desc" }, include: dispositionInclude },
-      settlements: { orderBy: { createdAt: "desc" }, take: 20 },
       payments: { orderBy: { paidOn: "desc" }, select: { id: true, amount: true, paidOn: true, mode: true, receiptNo: true, source: true } },
     },
   });
@@ -77,56 +75,6 @@ export const GET = async (_req: Request, ctx: { params: Promise<{ id: string }> 
     else if (!l.customer.mobilePrimary && !l.customer.mobileAlt) callBlocked = { reason: "NO_NUMBER", message: "No phone number on file" };
   }
   const today = todayIst();
-  // The customer's settlement offers across all their loans (newest first), so the case page shows the customer's whole settlement story;
-  // each is marked with the agreement it is on. Only offers on THIS case can be acted on or counted against it.
-  const customerOffers = await prisma.settlement.findMany({
-    where: { loan: { customerId: l.customerId } },
-    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-    take: 20,
-    include: { loan: { select: { agreementNo: true } } },
-  });
-  // Settlement offers with the names of who asked / decided, and what the signed-in user may do with each.
-  const people = await prisma.user.findMany({ where: { id: { in: customerOffers.flatMap((s) => [s.requestedById, s.decidedById ?? ""]).filter(Boolean) } }, select: { id: true, name: true } });
-  const nameOf = new Map(people.map((p) => [p.id, p.name]));
-  // The Manager limit for this case's DPD bucket (general limit when the Admin set none), and whether compliance stops an approval.
-  const managerLimit = managerLimitFor(l.dpd, await getSetting("settlement.managerLimitPct"), await getSetting("settlement.dpdLimits"));
-  const blockedReason = approvalBlock(l.escalatedAt, l.customer.doNotCall);
-  const validityDays = await getSetting("settlement.validityDays");
-  // A not-yet-expired approved offer keeps the case closed to new requests (an approved offer without a deadline never lapses).
-  const liveApproved = l.settlements.some((s) => s.status === "APPROVED" && !isOfferExpired(fromDbDate(s.validTill), today));
-  // The case's payments as plain amounts and days, for working out how much of each offer has been paid.
-  const paymentAmounts = l.payments.map((p) => ({ amount: p.amount.toNumber(), paidOn: fromDbDate(p.paidOn) as string }));
-  const settlements = customerOffers.map((s) => {
-    const thisCase = s.loanId === l.id;
-    const waiver = s.waiverAmount.toNumber();
-    const pct = waiverPct(waiver + s.requestedAmount.toNumber(), waiver);
-    // Only an offer on this case can be decided or acted on from here.
-    const pending = thisCase && s.status === "PENDING";
-    const validTill = fromDbDate(s.validTill);
-    // Received so far counts only payments inside the offer's window; shown while it is open or just lapsed.
-    const paid = thisCase && (s.status === "APPROVED" || s.status === "EXPIRED") && s.decidedAt ? settlementPaid(paymentAmounts, { approvedOn: todayIst(s.decidedAt), validTill }) : null;
-    return {
-      id: s.id, agreementNo: s.loan.agreementNo, thisCase, requestedAmount: s.requestedAmount.toNumber(), waiverAmount: waiver, waiverPct: pct, remarks: s.remarks, status: s.status,
-      requestedBy: nameOf.get(s.requestedById) ?? null, decidedBy: s.decidedById ? (nameOf.get(s.decidedById) ?? null) : null,
-      decidedAt: s.decidedAt?.toISOString() ?? null, decisionNote: s.decisionNote, createdAt: s.createdAt.toISOString(),
-      validTill, daysLeft: s.status === "APPROVED" ? daysLeft(validTill, today) : null, defaultValidTill: pending ? defaultValidTill(today, validityDays) : null,
-      paidAmount: paid, shortBy: paid === null ? null : settlementShortBy(s.requestedAmount.toNumber(), paid), completedAt: fromDbDate(s.completedAt), recoveredAmount: s.recoveredAmount?.toNumber() ?? null,
-      approveBlockedReason: pending ? blockedReason : null,
-      canApprove: pending && !blockedReason && canDecideSettlement(auth.user.role, pct, managerLimit),
-      canReject: pending && (auth.user.role === "ADMIN" || auth.user.role === "MANAGER"),
-    };
-  });
-  const requestBlock = l.escalatedAt
-    ? "This case is in dispute. Settlements are paused until a manager resolves it"
-    : l.customer.doNotCall
-      ? "This customer is marked do-not-call, so a settlement cannot be offered"
-      : liveApproved
-        ? "An approved settlement is still open on this case"
-        : settlements.some((s) => s.thisCase && s.status === "PENDING")
-          ? "A settlement request is already waiting for a decision"
-          : l.status === "CLOSED"
-            ? "This loan is closed"
-            : null;
   const history = l.dispositions.map((d) => ({ outcome: d.outcome, ptpDate: fromDbDate(d.ptpDate), day: todayIst(d.createdAt) }));
   const paymentDays = l.payments.map((p) => ({ paidOn: fromDbDate(p.paidOn) as string }));
   const loan: LoanDetail = {
@@ -151,12 +99,7 @@ export const GET = async (_req: Request, ctx: { params: Promise<{ id: string }> 
     notReachableCount: l.notReachableCount,
     retailer: l.customer.retailer,
     payments: l.payments.map((p) => ({ id: p.id, amount: p.amount.toNumber(), paidOn: fromDbDate(p.paidOn) as string, mode: p.mode, receiptNo: p.receiptNo, source: p.source === "MANUAL" ? ("MANUAL" as const) : ("IMPORT" as const) })),
-    settlements,
-    settled: settlements.some((s) => s.thisCase && s.status === "COMPLETED"),
     canRecordPayment: l.status === "ACTIVE" && (canAddOutcome || !isWorkerRole(auth.user.role)),
-    // Why the Request button is disabled (the card shows it); null when the user may ask, or may not ask at all.
-    settlementRequestBlock: canAddOutcome ? requestBlock : null,
-    canRequestSettlement: canAddOutcome && !l.escalatedAt && !l.customer.doNotCall && !liveApproved && !settlements.some((s) => s.thisCase && s.status === "PENDING"),
     canManageCompliance: !isWorkerRole(auth.user.role),
     customer: {
       name: l.customer.name,

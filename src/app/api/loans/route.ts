@@ -4,7 +4,6 @@ import { fromDbDate } from "@/lib/dates";
 import { buildLoanListWhere } from "@/lib/loans-list-where";
 import { maskMobile } from "@/lib/mask";
 import { prisma } from "@/lib/prisma";
-import { summarizeSettlement } from "@/lib/settlement";
 import type { LoanListItem } from "@/features/cases/types";
 
 // Lists loans the caller may see (by active allocation) with search, follow-up / outcome / flag / agent / company / branch filters and paging.
@@ -41,7 +40,6 @@ export const GET = async (req: Request) => {
         nextFollowUpOn: true,
         fieldVisitFlag: true,
         escalatedAt: true,
-        settlements: { orderBy: { createdAt: "desc" }, take: 20, select: { status: true, requestedAmount: true, waiverAmount: true, validTill: true } },
         customer: { select: { name: true, mobilePrimary: true, mobileAlt: true, area: true, retailer: { select: { id: true, code: true, name: true } } } },
         allocations: { where: { active: true }, take: 1, select: { assignedOn: true, agent: { select: { id: true, name: true } } } },
         dispositions: { orderBy: { createdAt: "desc" }, take: 1, select: { ptpAmount: true } },
@@ -74,8 +72,6 @@ export const GET = async (req: Request) => {
     lastPtpAmount: l.lastOutcome === "PTP" ? (l.dispositions[0]?.ptpAmount?.toNumber() ?? null) : null,
     fieldVisitFlag: l.fieldVisitFlag,
     escalated: l.escalatedAt !== null,
-    settled: l.settlements.some((s) => s.status === "COMPLETED"),
-    settlement: l.settlements[0] ? summarizeSettlement(l.settlements[0]) : null,
     retailer: isAdmin ? l.customer.retailer : null,
   }));
   return NextResponse.json({ items, total, page, pageSize });

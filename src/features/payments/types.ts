@@ -17,7 +17,7 @@ export type Receipt = {
   source: "IMPORT" | "MANUAL";
   customerName: string;
   agreementNo: string;
-  company: string;
-  branch: string;
+  company: string | null;
+  branch: string | null;
   collectedBy: string | null;
 };

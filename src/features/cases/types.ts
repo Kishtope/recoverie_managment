@@ -1,7 +1,6 @@
 import type { CallItem } from "@/features/calls/types";
 import type { OUTCOMES, QuestionCategoryCode } from "@/lib/constants";
 import type { PaymentItem } from "@/features/payments/types";
-import type { SettlementItem } from "@/features/settlements/types";
 import type { CaseStatus, PtpStatus, RiskTag } from "@/lib/case-status";
 
 export type OutcomeCode = (typeof OUTCOMES)[number];
@@ -14,8 +13,8 @@ export type LoanListItem = {
   mobile: string | null;
   mobileAlt: string | null;
   area: string | null;
-  company: string;
-  branch: string;
+  company: string | null;
+  branch: string | null;
   dpd: number | null;
   pendingEmis: number | null; // number of dues still pending
   status: "ACTIVE" | "CLOSED";
@@ -28,8 +27,6 @@ export type LoanListItem = {
   lastPtpAmount: number | null; // promised amount of the most recent outcome, when that outcome was a PTP
   fieldVisitFlag: boolean;
   escalated: boolean;
-  settled: boolean; // a settlement on this case is COMPLETED (the customer paid the agreed amount)
-  settlement: LoanSettlementSummary | null; // the newest settlement on this case, if any
   retailer: { id: string; code: string; name: string } | null; // the customer's retailer; only sent to Admins
 };
 
@@ -39,22 +36,7 @@ export type LoanListResponse = { items: LoanListItem[]; total: number; page: num
 export const FOLLOW_UPS = ["all", "today", "overdue", "upcoming", "next7", "none"] as const;
 export type FollowUpFilter = (typeof FOLLOW_UPS)[number];
 
-// The Cases list's settlement filter: cases that have a settlement in this status ("all" adds no condition). Admin and Manager.
-export const SETTLEMENT_FILTERS = ["all", "pending", "approved", "completed", "expired", "rejected"] as const;
-export type SettlementFilter = (typeof SETTLEMENT_FILTERS)[number];
-export const SETTLEMENT_FILTER_LABELS: Record<SettlementFilter, string> = {
-  all: "Any settlement",
-  pending: "Waiting for approval",
-  approved: "Waiting for payment",
-  completed: "Completed (settled)",
-  expired: "Expired",
-  rejected: "Rejected",
-};
-
-// The latest settlement on a case, for the list's settlement columns.
-export type LoanSettlementSummary = { status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "COMPLETED"; requestedAmount: number; waiverPct: number; validTill: string | null };
-
-export const FLAGS = ["all", "field-visit", "escalated", "settlement-pending"] as const;
+export const FLAGS = ["all", "field-visit", "escalated"] as const;
 
 export type LoanListQuery = {
   q: string;
@@ -64,7 +46,6 @@ export type LoanListQuery = {
   followUp?: string;
   outcome: string;
   flag: string;
-  settlement?: string; // settlement status: pending | approved | completed | expired | rejected
   stage?: string; // Cases page tab: all | today | followup | closed
   dpd?: string; // DPD bucket: 0-30 | 31-60 | 61-90 | 90+ | none
   retailerId?: string; // Admin only: a retailer id, or "none" = customers without a retailer
@@ -126,8 +107,8 @@ export type CallBlocked = {
 export type LoanDetail = {
   id: string;
   agreementNo: string;
-  company: string;
-  branch: string;
+  company: string | null;
+  branch: string | null;
   status: "ACTIVE" | "CLOSED";
   disbursedOn: string | null;
   emiAmount: number | null;
@@ -145,15 +126,8 @@ export type LoanDetail = {
   notReachableCount: number; // consecutive not-reachable outcomes so far (the next one is attempt number + 1)
   retailer: { id: string; code: string; name: string; city: string | null; mobile: string } | null; // the retailer holding the customer, if any
   payments: PaymentItem[];
-  settlements: SettlementItem[];
-  // True once a settlement on this case is COMPLETED; the loan's own status is left to the hub import.
-  settled: boolean;
   // Agent / recruiter who owns the case, or a supervisor: may record a payment received.
   canRecordPayment: boolean;
-  // Owning agent / recruiter with no open request and no dispute: may ask for a settlement.
-  canRequestSettlement: boolean;
-  // Why the user cannot ask for a settlement right now (dispute, do-not-call, an open offer...); null when they can, or may not ask at all.
-  settlementRequestBlock: string | null;
   // Manager / Agency owner / Admin may resolve a dispute and set or clear do-not-call.
   canManageCompliance: boolean;
   customer: {
@@ -180,6 +154,70 @@ export type LoanDetail = {
 };
 
 export type LoanDetailResponse = { loan: LoanDetail };
+
+// Where one EMI stands today: paid, due before today, due today, or still ahead.
+export type LmsScheduleStatus = "PAID" | "OVERDUE" | "DUE_TODAY" | "UPCOMING";
+
+// One instalment of the LMS repayment schedule; dates are "yyyy-MM-dd", amounts are plain numbers.
+export type LmsScheduleRow = {
+  installmentNo: number;
+  dueDate: string;
+  emi: number;
+  principal: number;
+  interest: number;
+  paidAmount: number;
+  paidOn: string | null;
+  pendingAmount: number;
+  status: LmsScheduleStatus;
+};
+
+// A fee the LMS charged on the loan (processing fee and the like).
+export type LmsCharge = { name: string; amount: number; received: number; due: number };
+
+// The loan as the LMS reports it right now, trimmed and normalised by lib/lms/map-loan.ts. Read-only: nothing here is written back to our database.
+export type LmsLoanStatement = {
+  financeId: number;
+  agreementNo: string;
+  loanType: string | null;
+  status: string | null; // LMS loan status, e.g. "Open"
+  disbursementStatus: string | null;
+  loanAmount: number;
+  tenureMonths: number;
+  emi: number;
+  yearlyRoi: number;
+  startDate: string | null;
+  emiStartDate: string | null;
+  emiEndDate: string | null;
+  nextEmiDueDate: string | null;
+  disbursedAmount: number | null;
+  disbursedOn: string | null;
+  utrNo: string | null;
+  repaymentMode: string | null;
+  dpd: number;
+  paidEmis: number;
+  totalEmis: number;
+  totalReceived: number;
+  // Money owed right now: unpaid EMIs due today or earlier. Not the LMS "total overdue" field, which is every remaining EMI.
+  dueNow: number;
+  dueEmis: number; // how many EMIs make up `dueNow`
+  penalty: number;
+  charges: LmsCharge[];
+  schedule: LmsScheduleRow[];
+};
+
+export type LmsStatementResponse = { statement: LmsLoanStatement; fetchedAt: string };
+
+// The figures our own database holds for a case (hub import and recorded payments), shown next to what the LMS says.
+export type ImportedFigures = {
+  dpd: number | null;
+  emiAmount: number | null;
+  pendingEmis: number | null;
+  overdueAmount: number | null;
+  totalPaid: number;
+};
+
+// One line of the imported-vs-LMS comparison; `differs` is true when both sides have a value and they disagree.
+export type ComparisonRow = { key: string; label: string; imported: string; lms: string; differs: boolean };
 
 // What the server says a saved outcome did to the case, used for the confirmation toast.
 export type DispositionResult = {

@@ -6,7 +6,6 @@ import { hashPassword } from "../src/lib/password";
 import { addDays, toDbDate, todayIst } from "../src/lib/dates";
 import { seedFollowUps } from "./seed-follow-ups";
 import { seedCases } from "./seed-cases";
-import { seedSettlements } from "./seed-settlements";
 import { seedRemap } from "./seed-remap";
 import { seedQuestions } from "./seed-questions";
 import { seedRetailers } from "./seed-retailers";
@@ -185,7 +184,6 @@ const main = async () => {
   }
   await seedFollowUps();
   await seedCases();
-  await seedSettlements();
   await seedRemap(PASSWORD);
   await seedRetailers();
   await seedQuestions(admin.id);

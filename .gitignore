@@ -49,3 +49,6 @@ prompts/
 docs/
 # database backups (scripts/backup-db.ts)
 /backups/
+
+# local API response dumps (contain customer data)
+/tmp-data/

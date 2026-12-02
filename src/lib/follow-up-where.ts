@@ -1,25 +1,24 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { addDays, toDbDate } from "@/lib/dates";
-import { NOT_SETTLED_WHERE, SETTLED_WHERE } from "@/lib/settled-where";
 
 export const FOLLOW_UP_TABS = ["new", "today", "post", "closed"] as const;
 export type FollowUpTab = (typeof FOLLOW_UP_TABS)[number];
 
 // Prisma `where` for the four tabs of the agent's Follow-ups page, relative to `today` ("yyyy-MM-dd"):
 // new = active cases nobody has contacted yet; today = active, contacted, and due today or earlier (still to be called);
-// post = active, already called, next follow-up still ahead (or none); closed = closed or settled loans.
-// A settled case (see settled-where.ts) is no longer open work, so it leaves new / today / post. Unknown values add no condition.
+// post = active, already called, next follow-up still ahead (or none); closed = closed loans.
+// Unknown values add no condition.
 export const followUpTabWhere = (tab: string | null | undefined, today: string): Prisma.LoanWhereInput => {
   const t = toDbDate(today);
   switch (tab) {
     case "new":
-      return { status: "ACTIVE", ...NOT_SETTLED_WHERE, lastContactedAt: null, nextFollowUpOn: null };
+      return { status: "ACTIVE", lastContactedAt: null, nextFollowUpOn: null };
     case "today":
-      return { status: "ACTIVE", ...NOT_SETTLED_WHERE, nextFollowUpOn: { lte: t } };
+      return { status: "ACTIVE", nextFollowUpOn: { lte: t } };
     case "post":
-      return { status: "ACTIVE", ...NOT_SETTLED_WHERE, lastContactedAt: { not: null }, OR: [{ nextFollowUpOn: null }, { nextFollowUpOn: { gt: t } }] };
+      return { status: "ACTIVE", lastContactedAt: { not: null }, OR: [{ nextFollowUpOn: null }, { nextFollowUpOn: { gt: t } }] };
     case "closed":
-      return { OR: [{ status: "CLOSED" }, SETTLED_WHERE] };
+      return { status: "CLOSED" };
     default:
       return {};
   }
@@ -32,11 +31,11 @@ export const casesTabWhere = (stage: string | null | undefined, today: string): 
   const t = toDbDate(today);
   switch (stage) {
     case "today":
-      return { status: "ACTIVE", ...NOT_SETTLED_WHERE, nextFollowUpOn: { lte: t } };
+      return { status: "ACTIVE", nextFollowUpOn: { lte: t } };
     case "followup":
-      return { status: "ACTIVE", ...NOT_SETTLED_WHERE, nextFollowUpOn: { gt: t } };
+      return { status: "ACTIVE", nextFollowUpOn: { gt: t } };
     case "closed":
-      return { OR: [{ status: "CLOSED" }, SETTLED_WHERE] };
+      return { status: "CLOSED" };
     default:
       return {};
   }

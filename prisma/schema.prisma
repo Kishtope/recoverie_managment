@@ -206,73 +206,91 @@ enum ImportStatus {
 }
 
 model Customer {
-  id                 String    @id @default(cuid())
-  hubCustomerId      String?   @unique // set when the hub export carries a customer id (open question)
+  id                 String          @id @default(cuid())
+  hubCustomerId      String?         @unique // set when the hub export carries a customer id (open question)
   name               String
   mobilePrimary      String?
   mobileAlt          String?
-  doNotCall          Boolean   @default(false) // customer asked not to be called; calls are blocked until an Admin / Manager clears it
+  doNotCall          Boolean         @default(false) // customer asked not to be called; calls are blocked until an Admin / Manager clears it
   references         Json? // [{ name, relation, mobile }]
-  address            String?   @db.Text
+  address            String?         @db.Text
   pin                String?
   area               String?
   retailerId         String? // the retailer holding this customer, from the Retailer Code in the uploaded file; null for caller customers
-  retailer           Retailer? @relation(fields: [retailerId], references: [id])
+  retailer           Retailer?       @relation(fields: [retailerId], references: [id])
   retailerAssignedOn DateTime?
   retailerImportId   String? // the upload (ImportRun) whose Retailer Code gave this customer to the retailer
   // KYC and home details from the hub's Loan Overdue file; only used for the Loan Overdue Excel download.
   pan                String?
-  dob                DateTime? @db.Date
+  dob                DateTime?       @db.Date
   state              String?
   landmark           String?
   residenceType      String?
   landlordName       String?
   landlordMobile     String?
   occupation         String?
-  workAddress        String?   @db.Text
+  workAddress        String?         @db.Text
   loans              Loan[]
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  phones             CustomerPhone[]
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
 
   @@index([retailerId])
 }
 
+// An extra phone number an agent added for a customer (beyond the hub's primary / alternate). Callable from the case; shown masked.
+model CustomerPhone {
+  id          String   @id @default(cuid())
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  mobile      String // normalised 10-digit number
+  label       String? // e.g. "Wife", "Office"
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@unique([customerId, mobile])
+}
+
 model Loan {
-  id                   String       @id @default(cuid())
-  agreementNo          String       @unique
+  id                   String            @id @default(cuid())
+  agreementNo          String            @unique
   customerId           String
-  customer             Customer     @relation(fields: [customerId], references: [id])
-  company              Company
-  branch               String // validated against BRANCHES on import
-  disbursedOn          DateTime?    @db.Date
-  emiAmount            Decimal?     @db.Decimal(12, 2)
+  customer             Customer          @relation(fields: [customerId], references: [id])
+  company              Company? // null for loans that came only from the EMI Due Report (it carries no company)
+  branch               String? // validated against BRANCHES on import; null for loans that came only from the EMI Due Report
+  financeId            Int?              @unique // the LMS finance id from the EMI Due Report
+  vasDue               Decimal?          @db.Decimal(12, 2) // VAS due from the EMI Due Report
+  lastSyncedAt         DateTime? // when the EMI Due Report last refreshed this loan
+  installments         LoanInstallment[]
+  disbursedOn          DateTime?         @db.Date
+  emiAmount            Decimal?          @db.Decimal(12, 2)
   pendingEmis          Int?
   dpd                  Int?
-  overdueAmount        Decimal?     @db.Decimal(12, 2)
-  status               LoanStatus   @default(ACTIVE)
+  overdueAmount        Decimal?          @db.Decimal(12, 2)
+  status               LoanStatus        @default(ACTIVE)
   // Loan terms and dues from the hub's Loan Overdue file; only used for the Loan Overdue Excel download.
   applicationNo        String?
-  agreementDate        DateTime?    @db.Date
+  agreementDate        DateTime?         @db.Date
   brand                String?
   productName          String?
   lockStatus           String?
   lockStatusAt         String? // kept as the hub's text, e.g. "23 Nov 2026 06:11 PM"
   schemeName           String?
-  loanAmount           Decimal?     @db.Decimal(12, 2)
-  totalRepaymentAmount Decimal?     @db.Decimal(12, 2)
+  loanAmount           Decimal?          @db.Decimal(12, 2)
+  totalRepaymentAmount Decimal?          @db.Decimal(12, 2)
   tenureMonths         Int?
-  roi                  Decimal?     @db.Decimal(5, 2)
+  roi                  Decimal?          @db.Decimal(5, 2)
   oldestOverdueEmiNo   Int?
-  oldestOverdueOn      DateTime?    @db.Date
-  penaltyCharges       Decimal?     @db.Decimal(12, 2)
-  otherDueCharges      Decimal?     @db.Decimal(12, 2)
-  totalOutstanding     Decimal?     @db.Decimal(12, 2)
-  totalPaid            Decimal?     @db.Decimal(12, 2)
-  lastPaymentOn        DateTime?    @db.Date
+  oldestOverdueOn      DateTime?         @db.Date
+  penaltyCharges       Decimal?          @db.Decimal(12, 2)
+  otherDueCharges      Decimal?          @db.Decimal(12, 2)
+  totalOutstanding     Decimal?          @db.Decimal(12, 2)
+  totalPaid            Decimal?          @db.Decimal(12, 2)
+  lastPaymentOn        DateTime?         @db.Date
   allocations          Allocation[]
   lastImportId         String? // the ImportRun that last changed this loan
-  createdAt            DateTime     @default(now())
-  updatedAt            DateTime     @updatedAt
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
 
   // Latest follow-up state, kept in step with Disposition in one transaction so lists need no per-row subquery.
   lastOutcome       Outcome?
@@ -284,10 +302,50 @@ model Loan {
   dispositions      Disposition[]
   calls             Call[]
   payments          Payment[]
-  settlements       Settlement[]
 
   @@index([company, branch])
   @@index([nextFollowUpOn])
+}
+
+// One line of the LMS repayment schedule, refreshed by the EMI Due Report sync.
+model LoanInstallment {
+  id            String    @id @default(cuid())
+  loanId        String
+  loan          Loan      @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  installmentNo Int
+  dueDate       DateTime  @db.Date
+  emiAmount     Decimal   @db.Decimal(12, 2)
+  paymentStatus String // exactly as the LMS says: "Paid", "Partially Paid", "Unpaid"...
+  paidAmount    Decimal   @db.Decimal(12, 2)
+  pendingAmount Decimal   @db.Decimal(12, 2)
+  paymentDate   DateTime? @db.Date
+
+  @@unique([loanId, installmentNo])
+  @@index([loanId, dueDate])
+}
+
+enum EmiSyncStatus {
+  RUNNING
+  DONE
+  FAILED
+}
+
+// One run of the EMI Due Report sync (cron or the Refresh button). A RUNNING row is the lock that keeps two syncs from overlapping.
+model EmiSyncRun {
+  id          String        @id @default(cuid())
+  requestId   Int? // the LMS report request id, once the report was requested
+  reportDate  DateTime      @db.Date
+  status      EmiSyncStatus @default(RUNNING)
+  triggeredBy String // "CRON" or a user id
+  total       Int           @default(0)
+  created     Int           @default(0)
+  updated     Int           @default(0)
+  failed      Int           @default(0)
+  error       String?       @db.Text
+  startedAt   DateTime      @default(now())
+  finishedAt  DateTime?
+
+  @@index([status, startedAt])
 }
 
 model Allocation {
@@ -497,10 +555,6 @@ enum NotificationType {
   PTP_DUE
   ESCALATION
   REASSIGNED
-  SETTLEMENT_APPROVED
-  SETTLEMENT_REJECTED
-  SETTLEMENT_EXPIRING // an approved offer's deadline is two days away
-  SETTLEMENT_COMPLETED
 }
 
 // An in-app message for one user about one loan; deduped so the morning job can run twice safely.
@@ -529,38 +583,6 @@ model OtpCode {
   createdAt  DateTime  @default(now())
 
   @@index([mobile, createdAt])
-}
-
-enum SettlementStatus {
-  PENDING
-  APPROVED
-  REJECTED
-  EXPIRED // approved but the customer did not pay by validTill (set by the morning job)
-  COMPLETED // approved and paid in full (set from Phase 2)
-}
-
-// A one-time settlement offer on a loan: the customer pays `requestedAmount` and the rest of the overdue (`waiverAmount`) is waived.
-// An agent asks; a Manager approves up to the Admin's limit (settlement.managerLimitPct), above that only an Admin can.
-model Settlement {
-  id              String           @id @default(cuid())
-  loanId          String
-  loan            Loan             @relation(fields: [loanId], references: [id])
-  requestedById   String
-  requestedAmount Decimal          @db.Decimal(12, 2)
-  waiverAmount    Decimal          @db.Decimal(12, 2) // overdue at request time minus requestedAmount
-  remarks         String?          @db.Text
-  status          SettlementStatus @default(PENDING)
-  decidedById     String?
-  decidedAt       DateTime?
-  decisionNote    String?          @db.Text
-  recoveredAmount Decimal?         @db.Decimal(12, 2) // what the customer actually paid inside the window; set with completedAt
-  completedAt     DateTime?        @db.Date // the day the customer's payments covered the offer (set automatically from payments)
-  validTill       DateTime?        @db.Date // last day the customer may pay; set on approval (null on offers approved before deadlines existed)
-  createdAt       DateTime         @default(now())
-
-  @@index([loanId, status])
-  @@index([status, createdAt])
-  @@index([status, validTill])
 }
 
 // A monthly goal for one caller or recruiter: money to recover and / or cases to resolve. Either can be left empty. Set by an Admin or Manager.

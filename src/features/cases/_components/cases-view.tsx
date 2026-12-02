@@ -16,6 +16,7 @@ import { ErrorView } from "@/components/entity-components/error-view";
 import { LoadingView } from "@/components/entity-components/loading-view";
 import { FilterSheet, type FilterField } from "@/components/filter-sheet";
 import { useMe } from "@/features/auth/hooks/use-me";
+import { SyncCasesButton } from "@/features/case-sync/_components/sync-cases-button";
 import { useGetRetailers } from "@/features/retailers/hooks/use-get-retailers";
 import { useTeamOptions } from "@/features/team/hooks/use-team-options";
 import { BRANCHES, COMPANIES, OUTCOMES, OUTCOME_LABELS, isWorkerRole } from "@/lib/constants";
@@ -27,7 +28,6 @@ import { useExportCases } from "../hooks/use-export-cases";
 import { useGetLoans } from "../hooks/use-get-loans";
 import { AutoAllocateDialog } from "./auto-allocate-dialog";
 import { BulkReassignDialog } from "./bulk-reassign-dialog";
-import { SETTLEMENT_FILTERS, SETTLEMENT_FILTER_LABELS } from "../types";
 import { getCasesColumns } from "./cases-table";
 
 const PAGE_SIZE = 10;
@@ -37,12 +37,10 @@ const COMPANY_OPTIONS = [{ value: "all", label: "All companies" }, ...COMPANIES.
 const BRANCH_OPTIONS = [{ value: "all", label: "All branches" }, ...BRANCHES.map((b) => ({ value: b, label: b }))];
 const OUTCOME_OPTIONS = [{ value: "all", label: "Any outcome" }, ...OUTCOMES.map((o) => ({ value: o, label: OUTCOME_LABELS[o] }))];
 const DPD_OPTIONS = [{ value: "all", label: "Any DPD" }, ...DPD_BUCKETS.map((b) => ({ value: b, label: `DPD ${DPD_BUCKET_LABELS[b]}` }))];
-const SETTLEMENT_OPTIONS = SETTLEMENT_FILTERS.map((v) => ({ value: v, label: SETTLEMENT_FILTER_LABELS[v] }));
 const FLAG_OPTIONS = [
   { value: "all", label: "No flag filter" },
   { value: "field-visit", label: "Field visit flag" },
   { value: "escalated", label: "Escalated" },
-  { value: "settlement-pending", label: "Settlement waiting" },
 ];
 // Tabs: a case moves between Today and Follow-up by its follow-up date (IST); Closed holds closed loans.
 const STAGE_OPTIONS = [
@@ -83,7 +81,6 @@ export const CasesView = () => {
     stage: params.filters.stage,
     outcome: params.filters.outcome,
     flag: params.filters.flag,
-    settlement: params.filters.settlement,
     dpd: params.filters.dpd,
     retailerId: params.filters.retailer,
   };
@@ -107,9 +104,7 @@ export const CasesView = () => {
     ],
     [options],
   );
-  // The settlement columns (offer, waiver %, pay-by) appear for Admin and Manager once a settlement filter is chosen.
-  const showSettlement = canSeeFlags && params.filters.settlement !== "all";
-  const columns = useMemo(() => getCasesColumns({ showAgent: !isAgent, showRetailer: isAdmin, showSettlement }), [isAgent, isAdmin, showSettlement]);
+  const columns = useMemo(() => getCasesColumns({ showAgent: !isAgent, showRetailer: isAdmin }), [isAgent, isAdmin]);
 
   const totalPages = data ? Math.ceil(data.total / data.pageSize) : 0;
   const from = data && data.total ? (data.page - 1) * data.pageSize + 1 : 0;
@@ -121,7 +116,7 @@ export const CasesView = () => {
     { key: "outcome", label: "Last outcome", options: OUTCOME_OPTIONS, value: params.filters.outcome },
     ...(isAdmin ? [{ key: "agent", label: "Agent", options: agentOptions, value: params.filters.agent }] : []),
     ...(isAdmin ? [{ key: "retailer", label: "Retailer", options: retailerOptions, value: params.filters.retailer }] : []),
-    ...(canSeeFlags ? [{ key: "flag", label: "Flag", options: FLAG_OPTIONS, value: params.filters.flag }, { key: "settlement", label: "Settlement", options: SETTLEMENT_OPTIONS, value: params.filters.settlement }] : []),
+    ...(canSeeFlags ? [{ key: "flag", label: "Flag", options: FLAG_OPTIONS, value: params.filters.flag }] : []),
     ...(!isAgent ? [{ key: "company", label: "Company", options: COMPANY_OPTIONS, value: params.filters.company }, { key: "branch", label: "Branch", options: BRANCH_OPTIONS, value: params.filters.branch }] : []),
   ];
 
@@ -163,6 +158,7 @@ export const CasesView = () => {
           actions={
             canSelect && (
               <>
+                {canSeeFlags && <SyncCasesButton />}
                 <ExportExcelButton onClick={() => exportCases(filterQuery)} isPending={isExporting} />
                 {canAllocate && (
                   <Button size="sm" variant="outline" onClick={() => setAllocateOpen(true)}>
@@ -190,7 +186,7 @@ export const CasesView = () => {
               ? "No cases match these filters."
               : isAgent
                 ? "No cases are allocated to you yet."
-                : "No loans imported yet. Upload a Loans file on the Imports page."
+                : "No cases yet. Use Refresh to load them from the LMS."
           }
         />
       ) : (

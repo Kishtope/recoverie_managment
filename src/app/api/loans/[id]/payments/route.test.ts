@@ -13,8 +13,6 @@ mock.module("@/lib/auth", () => ({
   loanScopeWhere: () => ((scopes.push("scope"), {})),
   ownCaseWhere: () => ((scopes.push("own"), {})),
 }));
-let completed = 0;
-mock.module("@/lib/settlement-payments", () => ({ completeSettlementsFor: async () => ({ completed }) }));
 mock.module("@/lib/audit", () => ({ logAudit: async (_u: string, action: string) => void audits.push(action) }));
 mock.module("@/lib/prisma", () => ({
   prisma: {
@@ -34,7 +32,6 @@ beforeEach(() => {
   role = "AGENT";
   loanFound = true;
   scopes.length = created.length = audits.length = 0;
-  completed = 0;
   setSystemTime(new Date("2026-11-18T06:00:00Z")); // 18 Nov IST
 });
 
@@ -67,10 +64,4 @@ test("a case outside the caller's scope is a 404", async () => {
   loanFound = false;
   expect((await post(valid)).status).toBe(404);
   expect(created).toHaveLength(0);
-});
-
-test("the response says when this payment completed a settlement", async () => {
-  expect((await (await post(valid)).json()).settlementCompleted).toBe(false);
-  completed = 1;
-  expect((await (await post(valid)).json()).settlementCompleted).toBe(true);
 });

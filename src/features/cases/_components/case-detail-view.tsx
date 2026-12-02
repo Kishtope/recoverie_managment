@@ -8,6 +8,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ErrorView } from "@/components/entity-components/error-view";
 import { LoadingView } from "@/components/entity-components/loading-view";
@@ -15,7 +16,6 @@ import { CaseStatusBadge, PtpStatusBadge, RiskTagBadge } from "@/components/case
 import { FollowUpBadge } from "@/components/follow-up-badge";
 import { OutcomeBadge } from "@/components/outcome-badge";
 import { PaymentsCard } from "@/features/payments/_components/payments-card";
-import { SettlementsCard } from "@/features/settlements/_components/settlements-card";
 import { CallButton } from "@/features/calls/_components/call-button";
 import { CallPanel } from "@/features/calls/_components/call-panel";
 import { useMe } from "@/features/auth/hooks/use-me";
@@ -23,13 +23,16 @@ import { isWorkerRole } from "@/lib/constants";
 import { formatInr } from "@/lib/format";
 import { getErrorMessage } from "@/lib/get-error-message";
 import { getInitials } from "@/lib/get-initials";
+import { compareWithLms } from "@/lib/lms/compare-with-lms";
 import { cn } from "@/lib/utils";
 import type { CallItem } from "@/features/calls/types";
 import { useGetLoan } from "../hooks/use-get-loan";
+import { useGetLoanLms } from "../hooks/use-get-loan-lms";
 import { CaseDetailsCard } from "./case-details-card";
 import { ComplianceActions } from "./compliance-actions";
 import { CustomerQueryCard, type Answer, type Answers } from "./customer-query-card";
 import { DispositionHistory } from "./disposition-history";
+import { LoanStatementCard } from "./loan-statement-card";
 import { OutcomePanel } from "./outcome-panel";
 import { ReassignDialog } from "./reassign-dialog";
 
@@ -54,7 +57,7 @@ const Stat = ({ icon: Icon, label, value, note, primary, className }: { icon: Lu
  * @component CaseDetailView
  * @description One case laid out for action: a profile header with its flags, a strip of the four numbers that matter (overdue, DPD, EMI, pending EMIs;
  * overdue is the bold one), the customer questions, interaction history and customer / loan details as tabs on the left, and the outcome form, next step,
- * payments and settlements on the right (stacked on phones).
+ * payments on the right (stacked on phones).
  * Only the agent the case is allocated to gets the Call button, the question boxes and the outcome form; on phones Call and "Record outcome"
  * are pinned to the bottom of the screen. A live call shows as a panel under the header, and when it is answered or missed the page scrolls to the outcome form.
  * The customer answers live here so they are saved together with the outcome as one interaction.
@@ -62,6 +65,8 @@ const Stat = ({ icon: Icon, label, value, note, primary, className }: { icon: Lu
  */
 export const CaseDetailView = ({ id }: { id: string }) => {
   const { data: loan, isPending, isError, error } = useGetLoan(id);
+  // The LMS's live view of the same case. Fetched at the same time as the case above (two independent queries, so they run in parallel); the page never waits for it.
+  const lms = useGetLoanLms(id);
   // Workers reach cases from Follow-ups, so "back" returns there.
   const { data: me } = useMe();
   const isWorker = isWorkerRole(me?.role);
@@ -95,6 +100,16 @@ export const CaseDetailView = ({ id }: { id: string }) => {
   if (isPending) return <LoadingView message="Loading case…" />;
   if (isError) return <ErrorView message={getErrorMessage(error, "Couldn't load this case.")} />;
   const activeTab = tab ?? (loan.canAddOutcome ? "questions" : "history");
+  // Our own figures for this case, compared with the LMS ones on the Loan statement tab.
+  const imported = {
+    dpd: loan.dpd,
+    emiAmount: loan.emiAmount,
+    pendingEmis: loan.pendingEmis,
+    overdueAmount: loan.overdueAmount,
+    totalPaid: loan.payments.reduce((sum, p) => sum + p.amount, 0),
+  };
+  // How many figures disagree with the LMS; shown on the tab so a stale import is noticed without opening it.
+  const lmsDiffers = lms.data ? compareWithLms(imported, lms.data.statement).filter((r) => r.differs).length : 0;
 
   return (
     <>
@@ -127,7 +142,6 @@ export const CaseDetailView = ({ id }: { id: string }) => {
                 {loan.fieldVisitFlag && <Badge variant="outline">Field visit pending</Badge>}
                 {loan.escalatedAt && <Badge variant="destructive">Escalated</Badge>}
                 {loan.status === "CLOSED" && <Badge variant="secondary">Closed</Badge>}
-                {loan.settled && <Badge className="bg-success text-success-foreground">Settled</Badge>}
               </div>
             </div>
           </div>
@@ -191,6 +205,12 @@ export const CaseDetailView = ({ id }: { id: string }) => {
                   Interaction history
                   <Badge variant="secondary">{loan.dispositions.length}</Badge>
                 </TabsTrigger>
+                <TabsTrigger value="statement" className="flex-none">
+                  <ReceiptIndianRupeeIcon data-icon="inline-start" />
+                  Loan statement
+                  {lms.isFetching && <Spinner data-icon="inline-end" />}
+                  {lmsDiffers > 0 && <Badge variant="outline">{lmsDiffers} differ</Badge>}
+                </TabsTrigger>
                 <TabsTrigger value="details" className="flex-none">
                   <ContactRoundIcon data-icon="inline-start" />
                   Customer and loan
@@ -211,6 +231,9 @@ export const CaseDetailView = ({ id }: { id: string }) => {
                     <DispositionHistory items={loan.dispositions} calls={loan.calls} />
                   </CardContent>
                 </Card>
+              </TabsContent>
+              <TabsContent value="statement">
+                <LoanStatementCard lms={lms} imported={imported} />
               </TabsContent>
               <TabsContent value="details">
                 <CaseDetailsCard loan={loan} />
@@ -262,14 +285,6 @@ export const CaseDetailView = ({ id }: { id: string }) => {
             </Card>
 
             <PaymentsCard loanId={loan.id} payments={loan.payments} canRecord={loan.canRecordPayment} />
-            <SettlementsCard
-              loanId={loan.id}
-              settlements={loan.settlements}
-              canRequest={loan.canRequestSettlement}
-              requestBlock={loan.settlementRequestBlock}
-              overdue={loan.overdueAmount}
-              letterContext={{ customerName: loan.customer.name, agreementNo: loan.agreementNo, company: loan.company, branch: loan.branch }}
-            />
           </div>
         </div>
       </div>

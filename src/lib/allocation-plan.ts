@@ -11,7 +11,7 @@ export const ALLOCATION_RULE_LABELS: Record<AllocationRule, { label: string; hin
   AMOUNT: { label: "Loan amount", hint: "Everyone ends up with about the same total overdue amount." },
 };
 
-export type PlanLoan = { id: string; dpd: number | null; overdueAmount: number; company: string; branch: string };
+export type PlanLoan = { id: string; dpd: number | null; overdueAmount: number; company: string | null; branch: string | null };
 export type PlanAgent = { id: string; load: number; branches: string[] }; // branches as "company|branch"
 export type AllocationPlan = { assignments: { loanId: string; agentId: string }[]; unassigned: string[] };
 

@@ -1,7 +1,7 @@
 import { api } from "@/lib/axios";
 import { fetchFile } from "@/lib/download-file";
 import type { AutoAllocateInput, BulkReassignInput, ComplianceInput, DispositionFormInput, ReassignInput, UpdateOverdueInput } from "../schemas";
-import type { AutoAllocateResult, BulkReassignResult, DispositionResult, LoanDetailResponse, LoanListQuery, LoanListResponse } from "../types";
+import type { AutoAllocateResult, BulkReassignResult, DispositionResult, LmsStatementResponse, LoanDetailResponse, LoanListQuery, LoanListResponse } from "../types";
 
 // Fetches one page of loans the caller may see; "all" filters are left out of the query.
 export const getLoans = async (query: LoanListQuery) => {
@@ -14,6 +14,12 @@ export const getLoans = async (query: LoanListQuery) => {
 export const getLoan = async (id: string) => {
   const { data } = await api.get<LoanDetailResponse>(`/loans/${id}`);
   return data.loan;
+};
+
+// Fetches the same case as the LMS reports it right now (terms, dues and the EMI schedule).
+export const getLoanLms = async (id: string) => {
+  const { data } = await api.get<LmsStatementResponse>(`/loans/${id}/lms`);
+  return data;
 };
 
 // Records an outcome on a case; `loanId` is the path, the rest is the body.

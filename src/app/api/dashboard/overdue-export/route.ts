@@ -3,7 +3,6 @@ import { logAudit } from "@/lib/audit";
 import { teamLoanWhere } from "@/lib/metrics/period";
 import { parseTeamRequest } from "@/lib/metrics/team-request";
 import { prisma } from "@/lib/prisma";
-import { NOT_SETTLED_WHERE } from "@/lib/settled-where";
 import { buildLoanOverdueXlsx, loanOverdueFileName, type OverdueLoan } from "@/lib/reports/loan-overdue-xlsx";
 
 // Most rows one export may hold, so a huge portfolio cannot exhaust memory.
@@ -12,7 +11,7 @@ const MAX_ROWS = 20000;
 // Decimal column -> plain number (null stays null).
 const num = (d: { toNumber: () => number } | null) => (d === null ? null : d.toNumber());
 
-// "Loan Overdue" Excel file in the hub's 53-column format: every active, not-yet-settled case with an overdue amount inside the caller's scope and the dashboard's
+// "Loan Overdue" Excel file in the hub's 53-column format: every active case with an overdue amount inside the caller's scope and the dashboard's
 // company / branch / agency / agent / DPD filters (loans are a current snapshot, so FY and month do not narrow it). Only Admin sees full mobile
 // numbers; Manager and Agency owner get them masked like on screen. Every export is written to the audit log.
 export const GET = async (req: Request) => {
@@ -20,7 +19,7 @@ export const GET = async (req: Request) => {
   if ("error" in parsed) return parsed.error;
   const { user, q } = parsed;
 
-  const where = { AND: [teamLoanWhere(user, q), { status: "ACTIVE" as const }, NOT_SETTLED_WHERE, { overdueAmount: { gt: 0 } }] };
+  const where = { AND: [teamLoanWhere(user, q), { status: "ACTIVE" as const }, { overdueAmount: { gt: 0 } }] };
   const total = await prisma.loan.count({ where });
   // Nothing matches: the workbook still downloads, with a single row showing 0.
   if (total > MAX_ROWS) {
