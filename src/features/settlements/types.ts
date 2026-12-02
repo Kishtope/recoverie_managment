@@ -1,6 +1,9 @@
 // One settlement offer on a case as the case page shows it.
 export type SettlementItem = {
   id: string;
+  // The agreement the offer is on, and whether that is the case being viewed (a customer's offers on their other loans are shown read-only).
+  agreementNo: string;
+  thisCase: boolean;
   requestedAmount: number;
   waiverAmount: number;
   waiverPct: number;
@@ -20,8 +23,12 @@ export type SettlementItem = {
   shortBy: number | null;
   // The day the payments covered the offer ("yyyy-MM-dd"); set when COMPLETED.
   completedAt: string | null;
+  // What the customer actually paid inside the window; set when COMPLETED (shown on the closure letter).
+  recoveredAmount: number | null;
   // Pre-filled deadline for the approve dialog (today + the Admin's validity days); only set while PENDING.
   defaultValidTill: string | null;
+  // Why it cannot be approved right now (dispute or do-not-call), whoever asks; null when nothing blocks it.
+  approveBlockedReason: string | null;
   // True when the signed-in user may approve it (an Admin, or a Manager within the Admin's limit).
   canApprove: boolean;
   // True when the signed-in user may reject it (Admin or Manager).

@@ -1,6 +1,7 @@
 import { todayIst } from "@/lib/dates";
 import { notify, type NewNotification } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
+import { NOT_SETTLED_WHERE } from "@/lib/settled-where";
 
 // Which notification a loan due today produces: a promise to pay that falls due today is a PTP_DUE, anything else a FOLLOW_UP_DUE.
 export const dueNotificationType = (lastOutcome: string | null) => (lastOutcome === "PTP" ? ("PTP_DUE" as const) : ("FOLLOW_UP_DUE" as const));
@@ -12,7 +13,7 @@ export const dueNotificationType = (lastOutcome: string | null) => (lastOutcome 
  */
 export const generateDueNotifications = async (day: string = todayIst()) => {
   const loans = await prisma.loan.findMany({
-    where: { status: "ACTIVE", nextFollowUpOn: new Date(`${day}T00:00:00.000Z`), allocations: { some: { active: true, agentId: { not: null } } } },
+    where: { status: "ACTIVE", ...NOT_SETTLED_WHERE, nextFollowUpOn: new Date(`${day}T00:00:00.000Z`), allocations: { some: { active: true, agentId: { not: null } } } },
     select: { id: true, lastOutcome: true, allocations: { where: { active: true }, take: 1, select: { agentId: true } } },
   });
   const items: NewNotification[] = loans.flatMap((l) => {

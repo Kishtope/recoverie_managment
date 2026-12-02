@@ -14,6 +14,9 @@ import { useDecideSettlement } from "../hooks/use-decide-settlement";
 import { decideSettlementSchema } from "../schemas";
 import type { SettlementItem } from "../types";
 
+// What the dialog needs of an offer, so it works for a case-page item and for a Settlements-page row alike.
+type Decidable = Pick<SettlementItem, "id" | "requestedAmount" | "waiverAmount" | "waiverPct" | "defaultValidTill">;
+
 /**
  * @component DecideSettlementDialog
  * @description Confirms approving or rejecting a settlement, with an optional note the agent will see. Approving also asks for the
@@ -26,7 +29,7 @@ export const DecideSettlementDialog = ({
   onClose,
 }: {
   loanId: string;
-  target: { item: SettlementItem; decision: "APPROVED" | "REJECTED" } | null;
+  target: { item: Decidable; decision: "APPROVED" | "REJECTED" } | null;
   onClose: () => void;
 }) => {
   const { mutate, isPending } = useDecideSettlement();

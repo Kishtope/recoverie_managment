@@ -1,6 +1,7 @@
 import { todayIst } from "../src/lib/dates";
 import { generateDueNotifications } from "../src/lib/notifications-job";
 import { prisma } from "../src/lib/prisma";
+import { notifyExpiringSettlements } from "../src/lib/settlement-notify";
 import { expireSettlements, reconcileOpenSettlements } from "../src/lib/settlements-job";
 
 // Creates the day's follow-up-due / PTP-due notifications: `bun scripts/generate-notifications.ts --day=2026-11-17` (default: today, Indian time).
@@ -12,7 +13,8 @@ generateDueNotifications(day)
   .then(async (due) => {
     const { completed } = await reconcileOpenSettlements(day);
     const { expired } = await expireSettlements(day);
-    console.log({ ...due, completed, expired });
+    const { expiring } = await notifyExpiringSettlements(day);
+    console.log({ ...due, completed, expired, expiring });
   })
   .catch((error) => {
     console.error(error);

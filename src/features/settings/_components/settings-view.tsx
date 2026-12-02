@@ -18,7 +18,16 @@ import { useGetSettings, useUpdateSettings } from "../hooks/use-settings";
 import { updateSettingsSchema } from "../schemas";
 
 // Raw form text; converted to numbers only when validating on submit.
-type Values = { tries: string; grace: string; target: string; settlementLimit: string; settlementValidity: string };
+type Values = { tries: string; grace: string; target: string; settlementLimit: string; settlementValidity: string; dpd0: string; dpd31: string; dpd61: string; dpd91: string };
+
+// The form field of each DPD bucket's Manager limit.
+const BUCKET_FIELDS = { "0-30": "dpd0", "31-60": "dpd31", "61-90": "dpd61", "90+": "dpd91" } as const;
+
+// Form text of one bucket's limit; empty means "use the general limit".
+const bucketText = (s: SettingValues, bucket: keyof typeof BUCKET_FIELDS) => {
+  const limit = s["settlement.dpdLimits"]?.[bucket];
+  return typeof limit === "number" ? String(limit) : "";
+};
 
 // Form text for the current settings.
 const toValues = (s: SettingValues): Values => ({
@@ -26,6 +35,10 @@ const toValues = (s: SettingValues): Values => ({
   grace: String(s["ptp.graceDays"]),
   settlementLimit: String(s["settlement.managerLimitPct"]),
   settlementValidity: String(s["settlement.validityDays"]),
+  dpd0: bucketText(s, "0-30"),
+  dpd31: bucketText(s, "31-60"),
+  dpd61: bucketText(s, "61-90"),
+  dpd91: bucketText(s, "90+"),
   target: s["dashboard.monthlyTargetPct"] === null ? "" : String(s["dashboard.monthlyTargetPct"]),
 });
 
@@ -87,12 +100,15 @@ const SettingsForm = ({ initial }: { initial: SettingValues }) => {
       "ptp.graceDays": num(values.grace),
       "settlement.managerLimitPct": num(values.settlementLimit),
       "settlement.validityDays": num(values.settlementValidity),
+      // An empty bucket is null (use the general limit), not undefined.
+      "settlement.dpdLimits": Object.fromEntries((Object.keys(BUCKET_FIELDS) as (keyof typeof BUCKET_FIELDS)[]).map((b) => [b, num(values[BUCKET_FIELDS[b]]) ?? null])),
       "dashboard.monthlyTargetPct": num(values.target) ?? null,
     });
     if (!parsed.success) {
       // Maps each zod issue to the form field it belongs to.
       const fieldOf = (path: PropertyKey[]) =>
-        path[0] === "followUp.notReachableTries" ? "tries"
+        path[0] === "settlement.dpdLimits" ? (BUCKET_FIELDS[path[1] as keyof typeof BUCKET_FIELDS] ?? "target")
+          : path[0] === "followUp.notReachableTries" ? "tries"
           : path[0] === "ptp.graceDays" ? "grace"
           : path[0] === "settlement.managerLimitPct" ? "settlementLimit"
           : path[0] === "settlement.validityDays" ? "settlementValidity"
@@ -116,6 +132,14 @@ const SettingsForm = ({ initial }: { initial: SettingValues }) => {
         <NumberField id="settlementLimit" label="Manager approval limit" unit="% waived" value={values.settlementLimit} error={errors.settlementLimit} onChange={set("settlementLimit")} hint="A Manager can approve a settlement that waives up to this share of the overdue amount. Anything above needs an Admin." />
         <Separator />
         <NumberField id="settlementValidity" label="Offer validity" unit="days" value={values.settlementValidity} error={errors.settlementValidity} onChange={set("settlementValidity")} hint="The pre-filled deadline when approving a settlement: today plus this many days. The approver can change it. If the customer has not paid by then, the offer expires." />
+        <Separator />
+        <p className="text-sm text-muted-foreground">Manager limit by DPD. Old dues often get a bigger waiver. Leave a box empty to use the general limit above.</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <NumberField id="dpd0" label="DPD 0–30" unit="% waived" value={values.dpd0} error={errors.dpd0} onChange={set("dpd0")} />
+          <NumberField id="dpd31" label="DPD 31–60" unit="% waived" value={values.dpd31} error={errors.dpd31} onChange={set("dpd31")} />
+          <NumberField id="dpd61" label="DPD 61–90" unit="% waived" value={values.dpd61} error={errors.dpd61} onChange={set("dpd61")} />
+          <NumberField id="dpd91" label="DPD 90+" unit="% waived" value={values.dpd91} error={errors.dpd91} onChange={set("dpd91")} />
+        </div>
       </Section>
 
       <Section icon={LayoutDashboardIcon} title="Dashboard" description="What the collection chart is measured against.">

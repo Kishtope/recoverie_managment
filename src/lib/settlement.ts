@@ -1,5 +1,7 @@
 // Settlement rules: the customer pays `requested` and the rest of the overdue amount is waived.
 import { addDays } from "@/lib/dates";
+import { dpdBucket } from "@/lib/dpd-bucket";
+import { LIMIT_BUCKETS, type SettlementDpdLimits } from "@/lib/settings-defaults";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -51,3 +53,23 @@ export const settlementShortBy = (requested: number, paid: number) => round2(Mat
 
 // True when the payments cover the agreed amount; compared in whole paise so float drift (0.1 + 0.2) cannot block completion.
 export const settlementCovered = (requested: number, paid: number) => Math.round(paid * 100) >= Math.round(requested * 100);
+
+// The Manager's waiver limit for a case: the limit of its current DPD bucket when the Admin set one, otherwise the general limit.
+// A case with no DPD, or a bucket left empty, uses the general limit.
+export const managerLimitFor = (dpd: number | null | undefined, general: number, bucketLimits: Partial<SettlementDpdLimits> | null | undefined) => {
+  const bucket = dpdBucket(dpd);
+  const own = (LIMIT_BUCKETS as readonly string[]).includes(bucket) ? bucketLimits?.[bucket as (typeof LIMIT_BUCKETS)[number]] : null;
+  return typeof own === "number" ? own : general;
+};
+
+// Why an offer cannot be approved right now even by someone within the limit: a disputed case or a do-not-call customer (compliance).
+// Null when nothing stops it. Rejecting is never blocked, so the request can always be cleared.
+export const approvalBlock = (escalatedAt: Date | string | null | undefined, doNotCall: boolean): string | null =>
+  escalatedAt ? "This case is in dispute, so a settlement cannot be approved until a manager resolves it" : doNotCall ? "This customer is marked do-not-call, so a settlement cannot be approved" : null;
+
+// The newest settlement of a case as the Cases list shows it (amounts as numbers, deadline as "yyyy-MM-dd").
+export const summarizeSettlement = (s: { status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "COMPLETED"; requestedAmount: { toNumber: () => number }; waiverAmount: { toNumber: () => number }; validTill: Date | null }) => {
+  const waiver = s.waiverAmount.toNumber();
+  const agreed = s.requestedAmount.toNumber();
+  return { status: s.status, requestedAmount: agreed, waiverPct: waiverPct(waiver + agreed, waiver), validTill: s.validTill ? s.validTill.toISOString().slice(0, 10) : null };
+};

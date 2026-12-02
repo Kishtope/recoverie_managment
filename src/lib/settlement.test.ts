@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { canDecideSettlement, daysLeft, defaultValidTill, isOfferExpired, settlementCovered, settlementOfferError, settlementPaid, settlementShortBy, validTillError, waiverFor, waiverPct } from "./settlement";
+import { approvalBlock, canDecideSettlement, managerLimitFor, daysLeft, defaultValidTill, isOfferExpired, settlementCovered, settlementOfferError, settlementPaid, settlementShortBy, validTillError, waiverFor, waiverPct } from "./settlement";
 
 test("waiver is the overdue minus the offer, as a percentage of the overdue", () => {
   expect(waiverFor(10000, 7000)).toBe(3000);
@@ -63,4 +63,21 @@ test("short by is what is left, never negative; covered compares whole paise", (
   expect(settlementCovered(35000, 35000)).toBe(true);
   expect(settlementCovered(35000, 34999.99)).toBe(false);
   expect(settlementCovered(0.3, 0.1 + 0.2)).toBe(true);
+});
+
+test("the Manager limit comes from the DPD bucket, else the general limit", () => {
+  const limits = { "0-30": null, "31-60": 25, "61-90": null, "90+": 40 };
+  expect(managerLimitFor(45, 20, limits)).toBe(25);
+  expect(managerLimitFor(120, 20, limits)).toBe(40);
+  expect(managerLimitFor(10, 20, limits)).toBe(20); // bucket left empty
+  expect(managerLimitFor(75, 20, limits)).toBe(20);
+  expect(managerLimitFor(null, 20, limits)).toBe(20); // no DPD
+  expect(managerLimitFor(45, 20, null)).toBe(20); // nothing saved
+  expect(managerLimitFor(45, 20, { "31-60": 0 })).toBe(0); // 0 is a real limit, not "empty"
+});
+
+test("a dispute or a do-not-call customer blocks approval", () => {
+  expect(approvalBlock(null, false)).toBeNull();
+  expect(approvalBlock(new Date(), false)).toContain("dispute");
+  expect(approvalBlock(null, true)).toContain("do-not-call");
 });

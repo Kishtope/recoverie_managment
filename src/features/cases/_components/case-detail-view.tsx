@@ -127,6 +127,7 @@ export const CaseDetailView = ({ id }: { id: string }) => {
                 {loan.fieldVisitFlag && <Badge variant="outline">Field visit pending</Badge>}
                 {loan.escalatedAt && <Badge variant="destructive">Escalated</Badge>}
                 {loan.status === "CLOSED" && <Badge variant="secondary">Closed</Badge>}
+                {loan.settled && <Badge className="bg-success text-success-foreground">Settled</Badge>}
               </div>
             </div>
           </div>
@@ -261,7 +262,14 @@ export const CaseDetailView = ({ id }: { id: string }) => {
             </Card>
 
             <PaymentsCard loanId={loan.id} payments={loan.payments} canRecord={loan.canRecordPayment} />
-            <SettlementsCard loanId={loan.id} settlements={loan.settlements} canRequest={loan.canRequestSettlement} overdue={loan.overdueAmount} />
+            <SettlementsCard
+              loanId={loan.id}
+              settlements={loan.settlements}
+              canRequest={loan.canRequestSettlement}
+              requestBlock={loan.settlementRequestBlock}
+              overdue={loan.overdueAmount}
+              letterContext={{ customerName: loan.customer.name, agreementNo: loan.agreementNo, company: loan.company, branch: loan.branch }}
+            />
           </div>
         </div>
       </div>

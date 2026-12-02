@@ -24,13 +24,21 @@ const messageOf = (n: NotificationItem) => {
       return `Refused / disputed, needs a manager: ${who}`;
     case "REASSIGNED":
       return `Assigned to you: ${who}`;
+    case "SETTLEMENT_APPROVED":
+      return `Settlement approved: ${who}`;
+    case "SETTLEMENT_REJECTED":
+      return `Settlement rejected: ${who}`;
+    case "SETTLEMENT_EXPIRING":
+      return `Settlement offer expires in 2 days: ${who}`;
+    case "SETTLEMENT_COMPLETED":
+      return `Settlement paid in full: ${who}`;
   }
 };
 
 /**
  * @component NotificationBell
  * @description Bell in the app header with an unread count. It opens a side sheet listing the latest notifications (due follow-ups and
- * promises, escalations, reassigned cases); clicking one marks it read, closes the sheet and opens its case, and "Mark all read" clears the count.
+ * promises, escalations, reassigned cases, settlement decisions); clicking one marks it read, closes the sheet and opens its case, and "Mark all read" clears the count.
  */
 export const NotificationBell = () => {
   const router = useRouter();

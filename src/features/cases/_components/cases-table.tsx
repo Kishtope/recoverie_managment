@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import type { DataTableColumn } from "@/components/data-table";
 import { FollowUpBadge } from "@/components/follow-up-badge";
 import { OutcomeBadge } from "@/components/outcome-badge";
+import { StatusBadge } from "@/features/settlements/_components/settlements-card";
 import { formatInr } from "@/lib/format";
 import type { LoanListItem } from "../types";
 
@@ -22,9 +23,10 @@ const getInitials = (name: string) =>
 // Empty optional values show as "-".
 const orDash = (value?: string | number | null) => (value === null || value === undefined || value === "" ? "-" : value);
 
-// Columns of the Cases table. `showAgent` is off for agents (every case is their own); `showRetailer` is on for Admins only. The customer cell holds a real link so keyboard
+// Columns of the Cases table. `showAgent` is off for agents (every case is their own); `showRetailer` is on for Admins only; `showSettlement` adds the
+// newest settlement's status and offer, waiver % and pay-by day (Admin and Manager, while a settlement filter is on). The customer cell holds a real link so keyboard
 // users can open the case; rows themselves are not clickable (the View details button does that).
-export const getCasesColumns = ({ showAgent, showRetailer = false }: { showAgent: boolean; showRetailer?: boolean }): DataTableColumn<LoanListItem>[] => [
+export const getCasesColumns = ({ showAgent, showRetailer = false, showSettlement = false }: { showAgent: boolean; showRetailer?: boolean; showSettlement?: boolean }): DataTableColumn<LoanListItem>[] => [
   {
     key: "customer",
     header: "Customer",
@@ -58,9 +60,29 @@ export const getCasesColumns = ({ showAgent, showRetailer = false }: { showAgent
         {l.lastPtpAmount !== null && <span className="text-xs text-muted-foreground">{formatInr(l.lastPtpAmount)}</span>}
         {l.fieldVisitFlag && <Badge variant="outline">Field visit</Badge>}
         {l.escalated && <Badge variant="destructive">Escalated</Badge>}
+        {l.settled && <Badge className="bg-success text-success-foreground">Settled</Badge>}
       </div>
     ),
   },
+  ...(showSettlement
+    ? [
+        {
+          key: "settlement",
+          header: "Settlement",
+          cell: (l: LoanListItem) =>
+            l.settlement ? (
+              <div className="flex flex-col items-start gap-1">
+                <StatusBadge status={l.settlement.status} />
+                <span className="text-xs text-muted-foreground">Offer {formatInr(l.settlement.requestedAmount)}</span>
+              </div>
+            ) : (
+              "-"
+            ),
+        },
+        { key: "waiverPct", header: "Waiver %", cell: (l: LoanListItem) => (l.settlement ? `${l.settlement.waiverPct}%` : "-") },
+        { key: "payBy", header: "Pay by", cell: (l: LoanListItem) => (l.settlement?.validTill ? format(new Date(l.settlement.validTill), "dd MMM yyyy") : "-") },
+      ]
+    : []),
   { key: "followUp", header: "Next follow-up", cell: (l) => <FollowUpBadge day={l.nextFollowUpOn} /> },
   ...(showAgent
     ? [

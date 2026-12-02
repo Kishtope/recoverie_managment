@@ -6,6 +6,9 @@ import { todayIst } from "@/lib/dates";
 import { dpdBucketWhere } from "@/lib/dpd-bucket";
 import { casesTabWhere, followUpTabWhere, followUpWhere } from "@/lib/follow-up-where";
 
+// The settlement filter values and the status each one means.
+const SETTLEMENT_STATUS = { pending: "PENDING", approved: "APPROVED", completed: "COMPLETED", expired: "EXPIRED", rejected: "REJECTED" } as const;
+
 // The Prisma filter for a loans list query string (search, agent / company / branch / retailer / DPD / tab / outcome / flag), limited to the
 // caller's scope. Shared by the paged list and the Excel export so the file always holds exactly the rows the filtered table shows.
 export const buildLoanListWhere = (user: CurrentUser, sp: URLSearchParams): Prisma.LoanWhereInput => {
@@ -15,6 +18,7 @@ export const buildLoanListWhere = (user: CurrentUser, sp: URLSearchParams): Pris
   const branch = sp.get("branch");
   const outcome = sp.get("outcome");
   const flag = sp.get("flag");
+  const settlement = sp.get("settlement");
   // Retailer filter is for Admins only (the retailer module is Admin only); "none" = customers without a retailer.
   const retailerId = user.role === "ADMIN" ? sp.get("retailerId") : null;
 
@@ -44,6 +48,8 @@ export const buildLoanListWhere = (user: CurrentUser, sp: URLSearchParams): Pris
       followUpTabWhere(sp.get("tab"), todayIst()),
       outcome && (OUTCOMES as readonly string[]).includes(outcome) ? { lastOutcome: outcome as (typeof OUTCOMES)[number] } : {},
       flag === "field-visit" ? { fieldVisitFlag: true } : flag === "escalated" ? { escalatedAt: { not: null } } : flag === "settlement-pending" ? { settlements: { some: { status: "PENDING" } } } : {},
+      // Cases that have a settlement in the chosen status (the Cases page's settlement filter).
+      settlement && Object.hasOwn(SETTLEMENT_STATUS, settlement) ? { settlements: { some: { status: SETTLEMENT_STATUS[settlement as keyof typeof SETTLEMENT_STATUS] } } } : {},
     ],
   };
 };

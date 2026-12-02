@@ -28,6 +28,8 @@ export type LoanListItem = {
   lastPtpAmount: number | null; // promised amount of the most recent outcome, when that outcome was a PTP
   fieldVisitFlag: boolean;
   escalated: boolean;
+  settled: boolean; // a settlement on this case is COMPLETED (the customer paid the agreed amount)
+  settlement: LoanSettlementSummary | null; // the newest settlement on this case, if any
   retailer: { id: string; code: string; name: string } | null; // the customer's retailer; only sent to Admins
 };
 
@@ -36,6 +38,21 @@ export type LoanListResponse = { items: LoanListItem[]; total: number; page: num
 // Which follow-up dates the list keeps: today, before today, after today, the next 7 days, or no follow-up at all.
 export const FOLLOW_UPS = ["all", "today", "overdue", "upcoming", "next7", "none"] as const;
 export type FollowUpFilter = (typeof FOLLOW_UPS)[number];
+
+// The Cases list's settlement filter: cases that have a settlement in this status ("all" adds no condition). Admin and Manager.
+export const SETTLEMENT_FILTERS = ["all", "pending", "approved", "completed", "expired", "rejected"] as const;
+export type SettlementFilter = (typeof SETTLEMENT_FILTERS)[number];
+export const SETTLEMENT_FILTER_LABELS: Record<SettlementFilter, string> = {
+  all: "Any settlement",
+  pending: "Waiting for approval",
+  approved: "Waiting for payment",
+  completed: "Completed (settled)",
+  expired: "Expired",
+  rejected: "Rejected",
+};
+
+// The latest settlement on a case, for the list's settlement columns.
+export type LoanSettlementSummary = { status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "COMPLETED"; requestedAmount: number; waiverPct: number; validTill: string | null };
 
 export const FLAGS = ["all", "field-visit", "escalated", "settlement-pending"] as const;
 
@@ -47,6 +64,7 @@ export type LoanListQuery = {
   followUp?: string;
   outcome: string;
   flag: string;
+  settlement?: string; // settlement status: pending | approved | completed | expired | rejected
   stage?: string; // Cases page tab: all | today | followup | closed
   dpd?: string; // DPD bucket: 0-30 | 31-60 | 61-90 | 90+ | none
   retailerId?: string; // Admin only: a retailer id, or "none" = customers without a retailer
@@ -128,10 +146,14 @@ export type LoanDetail = {
   retailer: { id: string; code: string; name: string; city: string | null; mobile: string } | null; // the retailer holding the customer, if any
   payments: PaymentItem[];
   settlements: SettlementItem[];
+  // True once a settlement on this case is COMPLETED; the loan's own status is left to the hub import.
+  settled: boolean;
   // Agent / recruiter who owns the case, or a supervisor: may record a payment received.
   canRecordPayment: boolean;
   // Owning agent / recruiter with no open request and no dispute: may ask for a settlement.
   canRequestSettlement: boolean;
+  // Why the user cannot ask for a settlement right now (dispute, do-not-call, an open offer...); null when they can, or may not ask at all.
+  settlementRequestBlock: string | null;
   // Manager / Agency owner / Admin may resolve a dispute and set or clear do-not-call.
   canManageCompliance: boolean;
   customer: {

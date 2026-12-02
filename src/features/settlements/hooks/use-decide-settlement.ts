@@ -3,7 +3,7 @@ import { toast } from "@/components/ui/toast";
 import { getErrorMessage } from "@/lib/get-error-message";
 import { decideSettlement } from "../api";
 
-// Approves or rejects a settlement, then refreshes the case and the "settlement waiting" list.
+// Approves or rejects a settlement, then refreshes the case, and the "settlement waiting" list.
 // `loanId` rides along in the variables only so the right case is refreshed.
 export const useDecideSettlement = () => {
   const queryClient = useQueryClient();

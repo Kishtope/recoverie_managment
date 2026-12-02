@@ -19,11 +19,19 @@ export const POST = async (req: Request, ctx: { params: Promise<{ id: string }> 
 
   const loan = await prisma.loan.findFirst({
     where: { AND: [{ id }, ownCaseWhere(auth.user.id)] },
-    select: { status: true, overdueAmount: true, escalatedAt: true, settlements: { where: { status: { in: ["PENDING", "APPROVED"] } }, select: { status: true, validTill: true } } },
+    select: { status: true, overdueAmount: true, escalatedAt: true, customer: { select: { doNotCall: true } }, settlements: { where: { status: { in: ["PENDING", "APPROVED"] } }, select: { status: true, validTill: true } } },
   });
   if (!loan) return NextResponse.json({ error: "Case not found" }, { status: 404 });
   if (loan.status === "CLOSED") return NextResponse.json({ error: "This loan is closed" }, { status: 409 });
-  if (loan.escalatedAt) return NextResponse.json({ error: "This case is in dispute. Settlements are paused until a manager resolves it" }, { status: 409 });
+  if (loan.escalatedAt) {
+    await logAudit(auth.user.id, "settlement.request_blocked", "Loan", id, { reason: "dispute" });
+    return NextResponse.json({ error: "This case is in dispute. Settlements are paused until a manager resolves it" }, { status: 409 });
+  }
+  // Compliance: a customer who asked not to be contacted gets no offer (the offer itself is a contact).
+  if (loan.customer.doNotCall) {
+    await logAudit(auth.user.id, "settlement.request_blocked", "Loan", id, { reason: "do-not-call" });
+    return NextResponse.json({ error: "This customer is marked do-not-call. A settlement cannot be offered" }, { status: 409 });
+  }
   if (loan.settlements.some((s) => s.status === "PENDING")) return NextResponse.json({ error: "A settlement request is already waiting for a decision" }, { status: 409 });
   // An approved offer blocks a new one until it expires (an offer without a deadline never does).
   const today = todayIst();

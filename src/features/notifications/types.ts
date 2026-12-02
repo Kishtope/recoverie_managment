@@ -1,4 +1,12 @@
-export type NotificationType = "FOLLOW_UP_DUE" | "PTP_DUE" | "ESCALATION" | "REASSIGNED";
+export type NotificationType =
+  | "FOLLOW_UP_DUE"
+  | "PTP_DUE"
+  | "ESCALATION"
+  | "REASSIGNED"
+  | "SETTLEMENT_APPROVED"
+  | "SETTLEMENT_REJECTED"
+  | "SETTLEMENT_EXPIRING"
+  | "SETTLEMENT_COMPLETED";
 
 // One notification as the bell shows it; the customer and agreement come from the loan it is about.
 export type NotificationItem = {

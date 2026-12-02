@@ -497,6 +497,10 @@ enum NotificationType {
   PTP_DUE
   ESCALATION
   REASSIGNED
+  SETTLEMENT_APPROVED
+  SETTLEMENT_REJECTED
+  SETTLEMENT_EXPIRING // an approved offer's deadline is two days away
+  SETTLEMENT_COMPLETED
 }
 
 // An in-app message for one user about one loan; deduped so the morning job can run twice safely.
@@ -549,6 +553,7 @@ model Settlement {
   decidedById     String?
   decidedAt       DateTime?
   decisionNote    String?          @db.Text
+  recoveredAmount Decimal?         @db.Decimal(12, 2) // what the customer actually paid inside the window; set with completedAt
   completedAt     DateTime?        @db.Date // the day the customer's payments covered the offer (set automatically from payments)
   validTill       DateTime?        @db.Date // last day the customer may pay; set on approval (null on offers approved before deadlines existed)
   createdAt       DateTime         @default(now())
