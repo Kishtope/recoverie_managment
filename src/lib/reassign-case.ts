@@ -11,5 +11,7 @@ export const moveCase = async (
   const { loanId, currentAllocationId, agent, actedBy, now } = args;
   if (currentAllocationId) await tx.allocation.update({ where: { id: currentAllocationId }, data: { active: false, activeLoanId: null, endedAt: now } });
   await tx.allocation.create({ data: { loanId, activeLoanId: loanId, agentId: agent.id, agencyId: agent.agencyId, assignedById: actedBy, assignedOn: now } });
+  // The new primary can't also be the backup agent on the same case.
+  await tx.loan.updateMany({ where: { id: loanId, secondaryAgentId: agent.id }, data: { secondaryAgentId: null } });
   await notify(tx, [{ userId: agent.id, type: "REASSIGNED", loanId, day: todayIst(now) }]);
 };

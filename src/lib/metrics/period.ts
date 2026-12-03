@@ -9,7 +9,7 @@ import { getSetting } from "@/lib/settings";
 import type { TeamQuery } from "@/features/dashboard/schemas";
 import type { CollectedSource } from "@/features/dashboard/types";
 import type { PeriodLoanRow } from "./loans";
-import { classifyPtp } from "./ptp";
+import { classifyPtpPlan, ptpInstalmentsOf } from "./ptp";
 
 export type PeriodData = {
   rows: PeriodLoanRow[];
@@ -53,7 +53,7 @@ export const loadPeriodData = async (user: CurrentUser, q: Pick<TeamQuery, "comp
       dispositions: {
         where: { createdAt: { gte: from, lt: to } },
         orderBy: { createdAt: "asc" },
-        select: { outcome: true, ptpDate: true, ptpAmount: true, paidAmount: true, createdAt: true },
+        select: { outcome: true, ptpDate: true, ptpAmount: true, paidAmount: true, createdAt: true, ptpInstalments: { orderBy: { sortOrder: "asc" }, select: { dueOn: true, amount: true } } },
       },
       // Payments from the start of the period on (a promise made inside the period can be paid after it ends).
       payments: { where: { paidOn: { gte: new Date(`${range.from}T00:00:00.000Z`) } }, select: { amount: true, paidOn: true } },
@@ -76,18 +76,14 @@ export const loadPeriodData = async (user: CurrentUser, q: Pick<TeamQuery, "comp
 
     // The latest outcome decides the PTP card; its state needs the payments made from the day it was recorded to the end of the grace window.
     const last = l.dispositions[l.dispositions.length - 1];
-    const ptp =
-      last?.outcome === "PTP" && last.ptpDate
-        ? classifyPtp({
-            ptpDate: fromDbDate(last.ptpDate) as string,
-            ptpAmount: last.ptpAmount?.toNumber() ?? null,
-            graceDays,
-            today,
-            paidInWindow: paid
-              .filter((p) => p.day >= todayIst(last.createdAt) && p.day <= addDays(fromDbDate(last.ptpDate) as string, graceDays))
-              .reduce((sum, p) => sum + p.amount, 0),
-          })
-        : null;
+    const lastInstalments = last?.outcome === "PTP"
+      ? ptpInstalmentsOf({
+          ptpDate: fromDbDate(last.ptpDate),
+          ptpAmount: last.ptpAmount?.toNumber() ?? null,
+          instalments: last.ptpInstalments.map((i) => ({ date: fromDbDate(i.dueOn) as string, amount: i.amount.toNumber() })),
+        })
+      : [];
+    const ptp = last && lastInstalments.length ? classifyPtpPlan({ instalments: lastInstalments, graceDays, today, madeOn: todayIst(last.createdAt), payments: paid }) : null;
 
     return {
       loanId: l.id,

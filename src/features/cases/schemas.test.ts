@@ -89,3 +89,57 @@ test("remarks are required for every outcome, and Other may carry an optional fo
   expect(errorFields({ outcome: "OTHER" })).toEqual([]);
   expect(schema.parse({ outcome: "OTHER", remarks: "Customer abroad", nextFollowUpOn: "2026-11-20" }).nextFollowUpOn).toBe("2026-11-20");
 });
+
+test("a PTP plan with several dates is summarised as the earliest date and the total", () => {
+  const r = schema.parse({
+    outcome: "PTP",
+    remarks: "Will pay in two parts",
+    ptpPlan: [
+      { date: "2026-11-19", amount: 2000 },
+      { date: "2026-11-18", amount: 1500.5 },
+    ],
+  });
+  expect(r.ptpPlan).toEqual([
+    { date: "2026-11-18", amount: 1500.5 },
+    { date: "2026-11-19", amount: 2000 },
+  ]);
+  expect(r.ptpDate).toBe("2026-11-18");
+  expect(r.ptpAmount).toBe(3500.5);
+});
+
+test("an old single-date PTP becomes a one-row plan", () => {
+  const r = schema.parse({ outcome: "PTP", remarks: "x", ptpDate: "2026-11-20", ptpAmount: 5000 });
+  expect(r.ptpPlan).toEqual([{ date: "2026-11-20", amount: 5000 }]);
+  expect(r.ptpDate).toBe("2026-11-20");
+  expect(r.ptpAmount).toBe(5000);
+});
+
+test("a PTP plan needs 1-6 unique dates that are not in the past", () => {
+  const row = (date: string) => ({ date, amount: 100 });
+  expect(errorFields({ outcome: "PTP", ptpPlan: [] })).toEqual(["ptpPlan"]);
+  expect(errorFields({ outcome: "PTP", ptpPlan: [row("2026-11-18"), row("2026-11-18")] })).toEqual(["ptpPlan"]);
+  expect(errorFields({ outcome: "PTP", ptpPlan: [row("2026-11-16")] })).toEqual(["ptpPlan"]);
+  expect(errorFields({ outcome: "PTP", ptpPlan: [row("2026-11-17")] })).toEqual([]);
+  const seven = Array.from({ length: 7 }, (_, i) => row(`2026-11-${20 + i}`));
+  expect(errorFields({ outcome: "PTP", ptpPlan: seven })).toEqual(["ptpPlan"]);
+  expect(errorFields({ outcome: "PTP", ptpPlan: [{ date: "2026-11-18", amount: 0 }] })).toEqual(["ptpPlan"]);
+});
+
+test("a plan is dropped for other outcomes", () => {
+  const r = schema.parse({ outcome: "NOT_INTERESTED", remarks: "x", ptpPlan: [{ date: "2026-11-18", amount: 100 }] });
+  expect(r.ptpPlan).toBeUndefined();
+  expect(r.ptpDate).toBeUndefined();
+});
+
+test("a voice note needs both its source and its text, or neither", () => {
+  const base = { outcome: "NOT_INTERESTED" };
+  expect(errorFields({ ...base, voiceSource: "CUSTOMER" })).toEqual(["voiceNote"]);
+  expect(errorFields({ ...base, voiceNote: "Will pay soon" })).toEqual(["voiceSource"]);
+  expect(errorFields({ ...base, voiceSource: "RETAILER", voiceNote: "x".repeat(501) })).toEqual(["voiceNote"]);
+  expect(errorFields({ ...base, voiceSource: "RETAILER", voiceNote: "Customer is travelling" })).toEqual([]);
+  expect(errorFields(base)).toEqual([]);
+  const r = schema.parse({ ...base, remarks: "r", voiceSource: "CUSTOMER", voiceNote: "  Needs time  " });
+  expect(r.voiceSource).toBe("CUSTOMER");
+  expect(r.voiceNote).toBe("Needs time");
+  expect(schema.parse({ ...base, remarks: "r" }).voiceSource).toBeUndefined();
+});

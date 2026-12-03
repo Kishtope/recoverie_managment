@@ -14,7 +14,15 @@ import { planDispositionEffects, type DispositionInput } from "../src/lib/dispos
 // Dev/test data: one user of each role, one agency, branches spread out. Safe to re-run (upserts by email).
 const PASSWORD = process.env.SEED_USER_PASSWORD || "ChangeMe123!";
 
+// The loan product types the Cases filter and the Products page start with; an Admin can add more.
+const PRODUCTS = [
+  { code: "PPL", name: "PPL" },
+  { code: "DPL", name: "DPL" },
+  { code: "NPL", name: "NPL" },
+];
+
 const main = async () => {
+  for (const p of PRODUCTS) await prisma.product.upsert({ where: { code: p.code }, update: {}, create: p });
   const passwordHash = await hashPassword(PASSWORD);
   const upsert = async (
     email: string,

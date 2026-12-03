@@ -1,17 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { MailIcon, PhoneIcon } from "lucide-react";
+import { MailIcon, PhoneIcon, UserIcon } from "lucide-react";
 import { DatePicker } from "@/components/date-picker";
 import { FormDialog } from "@/components/form-dialog";
 import { FormSelect } from "@/components/form-select";
 import { MultiCombobox } from "@/components/multi-combobox";
+import { PasswordGeneratorInput } from "@/components/password-generator-input";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { BRANCHES, COMPANIES } from "@/lib/constants";
 import { useAgencyOwnerOptions } from "../hooks/use-get-agencies";
 import { useCreateAgency, useUpdateAgency } from "../hooks/use-agency-mutations";
@@ -37,9 +39,12 @@ const toValues = (a: AgencyItem | null) => ({
   maxActiveCases: a?.maxActiveCases?.toString() ?? "",
 });
 
+// Blank login details for an owner created together with the agency.
+const EMPTY_OWNER = { name: "", email: "", mobile: "", password: "" };
+
 /**
  * @component AgencyFormDialog
- * @description Admin form that creates an agency, or edits one when `agency` is given. Sections: details and owner, contact, location, commercial terms
+ * @description Admin form that creates an agency, or edits one when `agency` is given. When creating, the owner is either an existing Agency owner or a new login created in the same step. Sections: details and owner, contact, location, commercial terms
  * (commission, agreement dates, case cap) and which companies and branches the agency may receive cases from. Validated with the same zod schemas the API
  * uses; the hooks show the toast and refresh the lists.
  * @param agency The agency being edited, or null to create a new one.
@@ -53,6 +58,9 @@ export const AgencyFormDialog = ({ open, onOpenChange, agency }: { open: boolean
   const [values, setValues] = useState(() => toValues(agency));
   const [access, setAccess] = useState<Set<string>>(() => new Set(agency?.access.map(accessKey)));
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // Create mode only: pick an existing owner, or fill in a new owner login that is created with the agency.
+  const [ownerMode, setOwnerMode] = useState<"existing" | "new">("existing");
+  const [newOwner, setNewOwner] = useState(EMPTY_OWNER);
 
   // Sets one field's text.
   const set = (key: keyof typeof values) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setValues((v) => ({ ...v, [key]: e.target.value }));
@@ -73,6 +81,8 @@ export const AgencyFormDialog = ({ open, onOpenChange, agency }: { open: boolean
       setValues(toValues(agency));
       setAccess(new Set(agency?.access.map(accessKey)));
       setErrors({});
+      setOwnerMode("existing");
+      setNewOwner(EMPTY_OWNER);
     }
   }
 
@@ -82,7 +92,9 @@ export const AgencyFormDialog = ({ open, onOpenChange, agency }: { open: boolean
     const optionalNumber = (v: string) => (text(v) === "" ? null : Number(text(v)));
     const input = {
       name: values.name,
-      ownerUserId: values.ownerUserId || null,
+      ownerUserId: !agency && ownerMode === "new" ? null : values.ownerUserId || null,
+      // The generator field keeps its own text, so the password is read from the form by name.
+      ...(!agency && ownerMode === "new" ? { newOwner: { ...newOwner, password: String(new FormData(e.currentTarget).get("ownerPassword") ?? "") } } : {}),
       contactPerson: values.contactPerson,
       mobile: values.mobile,
       email: values.email,
@@ -100,7 +112,7 @@ export const AgencyFormDialog = ({ open, onOpenChange, agency }: { open: boolean
     };
     const parsed = (agency ? updateAgencySchema : createAgencySchema).safeParse(input);
     if (!parsed.success) {
-      setErrors(Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0] ?? "form"), i.message])));
+      setErrors(Object.fromEntries(parsed.error.issues.map((i) => [i.path.length ? i.path.join(".") : "form", i.message])));
       return;
     }
     setErrors({});
@@ -136,8 +148,59 @@ export const AgencyFormDialog = ({ open, onOpenChange, agency }: { open: boolean
               <Input id="agency-name" value={values.name} onChange={set("name")} placeholder="Ajay Agency" aria-invalid={!!errors.name} />
               {errors.name && <FieldError>{errors.name}</FieldError>}
             </Field>
+            {!agency && (
+              <Field>
+                <FieldLabel>Owner</FieldLabel>
+                <ToggleGroup variant="outline" value={[ownerMode]} onValueChange={(v) => v[0] && setOwnerMode(v[0] as "existing" | "new")} aria-label="Owner">
+                  <ToggleGroupItem value="existing">Existing owner</ToggleGroupItem>
+                  <ToggleGroupItem value="new">Create new owner</ToggleGroupItem>
+                </ToggleGroup>
+              </Field>
+            )}
+            {!agency && ownerMode === "new" ? (
+              <>
+                <Field data-invalid={!!errors["newOwner.name"]}>
+                  <FieldLabel htmlFor="owner-name">Owner name</FieldLabel>
+                  <InputGroup>
+                    <InputGroupAddon>
+                      <UserIcon />
+                    </InputGroupAddon>
+                    <InputGroupInput id="owner-name" value={newOwner.name} onChange={(e) => setNewOwner((o) => ({ ...o, name: e.target.value }))} autoComplete="off" aria-invalid={!!errors["newOwner.name"]} />
+                  </InputGroup>
+                  {errors["newOwner.name"] && <FieldError>{errors["newOwner.name"]}</FieldError>}
+                </Field>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field data-invalid={!!errors["newOwner.email"]} className="min-w-0">
+                    <FieldLabel htmlFor="owner-email">Owner email</FieldLabel>
+                    <InputGroup>
+                      <InputGroupAddon>
+                        <MailIcon />
+                      </InputGroupAddon>
+                      <InputGroupInput id="owner-email" type="email" value={newOwner.email} onChange={(e) => setNewOwner((o) => ({ ...o, email: e.target.value }))} autoComplete="off" aria-invalid={!!errors["newOwner.email"]} />
+                    </InputGroup>
+                    {errors["newOwner.email"] && <FieldError>{errors["newOwner.email"]}</FieldError>}
+                  </Field>
+                  <Field data-invalid={!!errors["newOwner.mobile"]} className="min-w-0">
+                    <FieldLabel htmlFor="owner-mobile">Owner mobile (optional)</FieldLabel>
+                    <InputGroup>
+                      <InputGroupAddon>
+                        <PhoneIcon />
+                      </InputGroupAddon>
+                      <InputGroupInput id="owner-mobile" inputMode="numeric" value={newOwner.mobile} onChange={(e) => setNewOwner((o) => ({ ...o, mobile: e.target.value }))} placeholder="10 digits" autoComplete="off" aria-invalid={!!errors["newOwner.mobile"]} />
+                    </InputGroup>
+                    {errors["newOwner.mobile"] && <FieldError>{errors["newOwner.mobile"]}</FieldError>}
+                  </Field>
+                </div>
+                <Field data-invalid={!!errors["newOwner.password"]}>
+                  <FieldLabel htmlFor="owner-password">Owner password</FieldLabel>
+                  <PasswordGeneratorInput id="owner-password" name="ownerPassword" autoGenerate aria-invalid={!!errors["newOwner.password"]} />
+                  <FieldDescription>Share this with the owner; they can change it from their account menu. They are set up as an Agency owner reporting to you.</FieldDescription>
+                  {errors["newOwner.password"] && <FieldError>{errors["newOwner.password"]}</FieldError>}
+                </Field>
+              </>
+            ) : (
             <Field data-invalid={!!errors.ownerUserId}>
-              <FieldLabel htmlFor="agency-owner">Owner</FieldLabel>
+              <FieldLabel htmlFor="agency-owner">{agency ? "Owner" : "Existing owner"}</FieldLabel>
               <FormSelect
                 id="agency-owner"
                 value={values.ownerUserId}
@@ -146,9 +209,10 @@ export const AgencyFormDialog = ({ open, onOpenChange, agency }: { open: boolean
                 disabled={owners.isPending}
                 invalid={!!errors.ownerUserId}
               />
-              <FieldDescription>Agency owners who don't run an agency yet. Create the user in Team first.</FieldDescription>
+              <FieldDescription>Agency owners who do not run an agency yet.</FieldDescription>
               {errors.ownerUserId && <FieldError>{errors.ownerUserId}</FieldError>}
             </Field>
+            )}
           </FieldSet>
 
           <FieldSet>

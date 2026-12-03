@@ -43,8 +43,24 @@ const agencyFieldsSchema = z.object({
 const datesInOrder = (v: { agreementStart?: string | null; agreementEnd?: string | null }) => !v.agreementStart || !v.agreementEnd || v.agreementEnd >= v.agreementStart;
 const orderError = { message: "Agreement end can't be before the start", path: ["agreementEnd"] };
 
-// Body of POST /api/agencies: the name is required, the rest is optional.
-export const createAgencySchema = agencyFieldsSchema.partial().extend({ name: agencyFieldsSchema.shape.name }).refine(datesInOrder, orderError);
+// A brand-new Agency owner login created together with the agency (same rules as the Team form's createUserSchema).
+export const newOwnerSchema = z.object({
+  name: z.string().trim().min(2, "Owner name must be at least 2 characters"),
+  email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid owner email address")),
+  mobile: z
+    .string()
+    .trim()
+    .refine((v) => v === "" || /^\d{10}$/.test(v), "Enter a 10-digit mobile number")
+    .transform((v) => (v === "" ? null : v)),
+  password: z.string().min(8, "Password must be at least 8 characters"),
+});
+
+// Body of POST /api/agencies: the name is required, the rest is optional. The owner is either an existing user (`ownerUserId`) or a new one (`newOwner`), never both.
+export const createAgencySchema = agencyFieldsSchema
+  .partial()
+  .extend({ name: agencyFieldsSchema.shape.name, newOwner: newOwnerSchema.optional() })
+  .refine(datesInOrder, orderError)
+  .refine((v) => !(v.ownerUserId && v.newOwner), { message: "Pick an existing owner or create a new one, not both", path: ["newOwner"] });
 
 // Body of PATCH /api/agencies/[id]: any of the fields plus the status. Nothing to change is an error.
 export const updateAgencySchema = agencyFieldsSchema

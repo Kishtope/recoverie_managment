@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { UsersRoundIcon, WandSparklesIcon } from "lucide-react";
+import { PackageIcon, UsersRoundIcon, WandSparklesIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DataTable } from "@/components/data-table";
@@ -20,15 +20,17 @@ import { SyncCasesButton } from "@/features/case-sync/_components/sync-cases-but
 import { SyncStatusBanner } from "@/features/case-sync/_components/sync-status-banner";
 import { useGetCaseSync } from "@/features/case-sync/hooks/use-get-case-sync";
 import { useGetRetailers } from "@/features/retailers/hooks/use-get-retailers";
+import { useGetProducts } from "@/features/products/hooks/use-products";
 import { useTeamOptions } from "@/features/team/hooks/use-team-options";
 import { BRANCHES, COMPANIES, OUTCOMES, OUTCOME_LABELS, isWorkerRole } from "@/lib/constants";
-import { DPD_BUCKETS, DPD_BUCKET_LABELS } from "@/lib/dpd-bucket";
+import { DPD_FILTER_CHOICES, DPD_FILTER_LABELS } from "@/lib/dpd-bucket";
 import { getErrorMessage } from "@/lib/get-error-message";
 import { cn } from "@/lib/utils";
 import { useCasesParams } from "../hooks/use-cases-params";
 import { useExportCases } from "../hooks/use-export-cases";
 import { useGetLoans } from "../hooks/use-get-loans";
 import { AutoAllocateDialog } from "./auto-allocate-dialog";
+import { BulkProductDialog } from "@/features/products/_components/bulk-product-dialog";
 import { BulkReassignDialog } from "./bulk-reassign-dialog";
 import { getCasesColumns } from "./cases-table";
 
@@ -38,7 +40,7 @@ const PAGE_SIZE = 10;
 const COMPANY_OPTIONS = [{ value: "all", label: "All companies" }, ...COMPANIES.map((c) => ({ value: c, label: c }))];
 const BRANCH_OPTIONS = [{ value: "all", label: "All branches" }, ...BRANCHES.map((b) => ({ value: b, label: b }))];
 const OUTCOME_OPTIONS = [{ value: "all", label: "Any outcome" }, ...OUTCOMES.map((o) => ({ value: o, label: OUTCOME_LABELS[o] }))];
-const DPD_OPTIONS = [{ value: "all", label: "Any DPD" }, ...DPD_BUCKETS.map((b) => ({ value: b, label: `DPD ${DPD_BUCKET_LABELS[b]}` }))];
+const DPD_OPTIONS = [{ value: "all", label: "Any DPD" }, ...DPD_FILTER_CHOICES.map((b) => ({ value: b, label: `DPD ${DPD_FILTER_LABELS[b]}` }))];
 const FLAG_OPTIONS = [
   { value: "all", label: "No flag filter" },
   { value: "field-visit", label: "Field visit flag" },
@@ -71,6 +73,7 @@ export const CasesView = () => {
   // Case ids ticked in the table (kept while paging) and which dialog is open.
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [productOpen, setProductOpen] = useState(false);
   const [allocateOpen, setAllocateOpen] = useState(false);
 
   // Whether the LMS sync is running right now (Admin / Manager only: the status API is theirs); drives the empty-state wording.
@@ -89,6 +92,7 @@ export const CasesView = () => {
     flag: params.filters.flag,
     dpd: params.filters.dpd,
     retailerId: params.filters.retailer,
+    productId: params.filters.product,
   };
   const { data, isPending, isError, error, isPlaceholderData } = useGetLoans({ ...filterQuery, page: params.page, pageSize: PAGE_SIZE });
   const { mutate: exportCases, isPending: isExporting } = useExportCases();
@@ -96,6 +100,12 @@ export const CasesView = () => {
   const { data: options } = useTeamOptions(isAdmin);
   // Admins can also filter by retailer; the dropdown lists the first 100 (the API's page limit).
   const { data: retailers } = useGetRetailers({ status: "all", q: "", page: 1, pageSize: 100 }, isAdmin);
+  // Product dropdown: every active product, plus "No product" for cases that have none yet.
+  const { data: products } = useGetProducts();
+  const productOptions = useMemo(
+    () => [{ value: "all", label: "All products" }, { value: "none", label: "No product" }, ...(products ?? []).map((p) => ({ value: p.id, label: p.code }))],
+    [products],
+  );
   const retailerOptions = useMemo(
     () => [{ value: "all", label: "All retailers" }, { value: "none", label: "No retailer" }, ...(retailers?.items ?? []).map((r) => ({ value: r.id, label: r.name }))],
     [retailers],
@@ -119,6 +129,7 @@ export const CasesView = () => {
   // Filters kept out of the toolbar (they open in the Filters sheet); which ones exist depends on the role.
   const fields: FilterField[] = [
     { key: "dpd", label: "DPD", options: DPD_OPTIONS, value: params.filters.dpd },
+    { key: "product", label: "Product", options: productOptions, value: params.filters.product },
     { key: "outcome", label: "Last outcome", options: OUTCOME_OPTIONS, value: params.filters.outcome },
     ...(isAdmin ? [{ key: "agent", label: "Agent", options: agentOptions, value: params.filters.agent }] : []),
     ...(isAdmin ? [{ key: "retailer", label: "Retailer", options: retailerOptions, value: params.filters.retailer }] : []),
@@ -149,6 +160,12 @@ export const CasesView = () => {
             <UsersRoundIcon data-icon="inline-start" />
             Reassign
           </Button>
+          {(me?.role === "ADMIN" || me?.role === "MANAGER") && (
+            <Button size="sm" variant="outline" onClick={() => setProductOpen(true)}>
+              <PackageIcon data-icon="inline-start" />
+              Set product
+            </Button>
+          )}
           <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Clear selection</Button>
         </div>
       )}
@@ -208,6 +225,7 @@ export const CasesView = () => {
         />
       )}
       {canAllocate && <AutoAllocateDialog open={allocateOpen} onOpenChange={setAllocateOpen} />}
+      {canSelect && <BulkProductDialog loanIds={[...selected]} open={productOpen} onOpenChange={setProductOpen} onDone={() => setSelected(new Set())} />}
       {canSelect && <BulkReassignDialog loanIds={[...selected]} open={bulkOpen} onOpenChange={setBulkOpen} onDone={() => setSelected(new Set())} />}
     </EntityContainer>
   );

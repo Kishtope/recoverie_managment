@@ -89,5 +89,12 @@ export const MAX_CALLS_PER_DAY = 3;
 // Roles that work cases themselves (call, record outcomes, see only their own cases); everyone else supervises.
 // A Caller is a telecaller: they phone customers and work their own cases exactly like an Agent, but are a separate role so Admin can tell them apart.
 export const WORKER_ROLES = ["AGENT", "CALLER"] as const;
+// Largest share of an overdue amount a Manager may waive in a settlement without an Admin (Admin setting).
+export const SETTLEMENT_MANAGER_LIMIT_PCT = 20;
+
+// Default days an approved settlement stays open for payment (Admin setting), and the longest deadline an approver may pick.
+export const SETTLEMENT_VALIDITY_DAYS = 7;
+export const SETTLEMENT_MAX_VALIDITY_DAYS = 60;
+
 export const isWorkerRole = (role: string | undefined | null): role is (typeof WORKER_ROLES)[number] => role === "AGENT" || role === "CALLER";
 

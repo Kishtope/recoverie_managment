@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { format, parse } from "date-fns";
-import { DownloadIcon, TargetIcon, TriangleAlertIcon } from "lucide-react";
+import { CrownIcon, DownloadIcon, TargetIcon, TriangleAlertIcon } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,7 +50,17 @@ export const ScorecardsView = () => {
   const monthOptions = useMemo(() => SCORECARD_MONTHS.map((m) => ({ value: m, label: format(parse(m, "yyyy-MM", new Date()), "MMM yyyy") })), []);
 
   const columns: DataTableColumn<ScorecardRow>[] = [
-    { key: "rank", header: "#", cell: (r) => <Badge variant={r.rank <= 3 ? "default" : "outline"}>{r.rank}</Badge> },
+    {
+      key: "rank",
+      header: "#",
+      cell: (r) => (
+        <div className="flex items-center gap-1.5">
+          <Badge variant={r.rank <= 3 ? "default" : "outline"}>{r.rank}</Badge>
+          {/* Crown marks the top caller of the month; the label is for screen readers. */}
+          {r.rank === 1 && <CrownIcon className="size-5 text-brand-ember" role="img" aria-label="Top caller" />}
+        </div>
+      ),
+    },
     {
       key: "name",
       header: "Caller",
@@ -88,6 +98,8 @@ export const ScorecardsView = () => {
     { key: "callback", header: "Callback", cell: (r) => (r.inboundMissed ? `${pct(r.callbackPct)} of ${r.inboundMissed}` : "-") },
     { key: "talk", header: "Avg talk", cell: (r) => formatDuration(r.avgTalkSec) },
     { key: "ptp", header: "PTP kept", cell: (r) => (r.ptpTaken ? `${r.ptpKept} / ${r.ptpTaken} (${pct(r.ptpKeptPct)})` : "-") },
+    { key: "customerVoice", header: "Customer voice", cell: (r) => r.customerVoice },
+    { key: "retailerVoice", header: "Retailer voice", cell: (r) => r.retailerVoice },
     {
       key: "alerts",
       header: "Alerts",

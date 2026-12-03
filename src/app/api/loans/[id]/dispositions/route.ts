@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@/generated/prisma/client";
 import { requireUser, ownCaseWhere } from "@/lib/auth";
 import { toDbDate, todayIst } from "@/lib/dates";
 import { toDispositionItem } from "@/lib/disposition-item";
@@ -21,7 +22,7 @@ export const POST = async (req: Request, ctx: { params: Promise<{ id: string }> 
   const body = await req.json().catch(() => null);
   const parsed = buildDispositionSchema().safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid outcome" }, { status: 400 });
-  const { responses, ...v } = parsed.data;
+  const { responses, ptpPlan, ...v } = parsed.data;
 
   // How many not-reachable outcomes in a row flag a field visit is an Admin setting.
   const notReachableTries = await getSetting("followUp.notReachableTries");
@@ -42,7 +43,7 @@ export const POST = async (req: Request, ctx: { params: Promise<{ id: string }> 
     if (questions.length !== responses.length) return { status: 422 as const };
     const questionById = new Map(questions.map((q) => [q.id, q]));
 
-    const next = planDispositionEffects(loan, v, new Date(), notReachableTries);
+    const next = planDispositionEffects(loan, { ...v, ptpPlan }, new Date(), notReachableTries);
     const nextDay = next.nextFollowUpOn ? toDbDate(next.nextFollowUpOn) : null;
     // What is still unpaid on a part payment, as it stood when the agent saved it.
     const overdue = loan.overdueAmount?.toNumber() ?? null;
@@ -68,8 +69,15 @@ export const POST = async (req: Request, ctx: { params: Promise<{ id: string }> 
         category: v.category ?? null,
         nextFollowUpOn: nextDay,
         remarks: v.remarks ?? null,
+        voiceSource: v.voiceSource ?? null,
+        voiceNote: v.voiceNote ?? null,
       },
     });
+    // One row per promised date, in the same transaction (the Disposition keeps the earliest date and the total as its summary).
+    const instalments = ptpPlan ?? [];
+    if (instalments.length) {
+      await tx.ptpInstalment.createMany({ data: instalments.map((r, i) => ({ dispositionId: disposition.id, dueOn: toDbDate(r.date), amount: r.amount, sortOrder: i })) });
+    }
     if (responses.length) {
       await tx.interactionResponse.createMany({
         data: responses.map((r, i) => {
@@ -87,6 +95,8 @@ export const POST = async (req: Request, ctx: { params: Promise<{ id: string }> 
         notReachableCount: next.notReachableCount,
         fieldVisitFlag: next.fieldVisitFlag,
         escalatedAt: next.escalatedAt,
+        // The last thing the customer or retailer said; only replaced when this outcome carries a voice, so a later outcome without one keeps it.
+        ...(v.voiceSource && v.voiceNote ? { lastVoiceSource: v.voiceSource, lastVoiceNote: v.voiceNote, lastVoiceAt: next.lastContactedAt } : {}),
       },
     });
     // A refused / disputed case is escalated: the agent's manager (or agency owner) gets a notification, in the same transaction.
@@ -94,17 +104,17 @@ export const POST = async (req: Request, ctx: { params: Promise<{ id: string }> 
       const boss = await tx.user.findUnique({ where: { id: auth.user.id }, select: { reportsToId: true } });
       if (boss?.reportsToId) await notify(tx, [{ userId: boss.reportsToId, type: "ESCALATION", loanId: id, day: todayIst() }]);
     }
-    return { status: 200 as const, disposition, next, callLinked: !!pendingCall, answers: responses.length };
+    return { status: 200 as const, disposition, instalments, next, callLinked: !!pendingCall, answers: responses.length };
   });
 
   if (result.status === 404) return NextResponse.json({ error: "Case not found" }, { status: 404 });
   if (result.status === 409) return NextResponse.json({ error: "This loan is closed" }, { status: 409 });
   if (result.status === 422) return NextResponse.json({ error: "The questions were changed by an admin. Reload the page and answer again." }, { status: 422 });
 
-  const { disposition: d, next, callLinked, answers } = result;
+  const { disposition: d, instalments, next, callLinked, answers } = result;
   const response: DispositionResult = {
     // The row was just written: the answers are summarised by the count, the history refetch loads them with the case.
-    disposition: toDispositionItem({ ...d, agent: { id: auth.user.id, name: auth.user.name }, responses: [] }),
+    disposition: toDispositionItem({ ...d, agent: { id: auth.user.id, name: auth.user.name }, responses: [], ptpInstalments: instalments.map((r, i) => ({ id: `${d.id}-${i}`, dispositionId: d.id, dueOn: toDbDate(r.date), amount: new Prisma.Decimal(r.amount), sortOrder: i })) }),
     effects: { nextFollowUpOn: next.nextFollowUpOn, fieldVisitFlag: next.fieldVisitFlag, escalated: d.outcome === "REFUSED_DISPUTE", callLinked, answers },
   };
   return NextResponse.json(response, { status: 201 });

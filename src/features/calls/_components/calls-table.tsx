@@ -5,6 +5,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CallStatusBadge } from "@/components/call-status-badge";
+import { CopyButton } from "@/components/copy-button";
 import type { DataTableColumn } from "@/components/data-table";
 import { OutcomeBadge } from "@/components/outcome-badge";
 import { formatDuration } from "@/lib/format";
@@ -42,6 +43,19 @@ export const getCallsColumns = ({ showAgent }: { showAgent: boolean }): DataTabl
   },
   { key: "status", header: "Status", cell: (c) => <CallStatusBadge status={c.status} /> },
   { key: "startedAt", header: "Started", cell: (c) => format(new Date(c.startedAt), "dd MMM yyyy, h:mm a") },
+  {
+    key: "providerCallId",
+    header: "Reference",
+    cell: (c) =>
+      c.providerCallId ? (
+        <span className="inline-flex items-center font-mono text-xs">
+          <span className="max-w-32 truncate">{c.providerCallId}</span>
+          <CopyButton value={c.providerCallId} label="call reference" className="size-6" />
+        </span>
+      ) : (
+        "-"
+      ),
+  },
   { key: "duration", header: "Duration", cell: (c) => formatDuration(c.durationSec) },
   {
     key: "outcome",

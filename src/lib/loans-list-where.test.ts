@@ -10,3 +10,11 @@ const clauses = (qs: string) => (buildLoanListWhere(user, new URLSearchParams(qs
 test("the caller's scope is always applied", () => {
   expect(clauses("")[0]).toEqual({ scoped: true });
 });
+
+test("settled cases drop out of open tabs and stages only", () => {
+  const settled = { settlements: { none: { status: "COMPLETED" } } };
+  expect(clauses("tab=new")).toContainEqual(settled);
+  expect(clauses("stage=today")).toContainEqual(settled);
+  expect(clauses("tab=closed")).not.toContainEqual(settled);
+  expect(clauses("")).not.toContainEqual(settled);
+});

@@ -1,25 +1,48 @@
-import { DataTable, type DataTableColumn } from "@/components/data-table";
-import { Badge } from "@/components/ui/badge";
-import { compareWithLms } from "@/lib/lms/compare-with-lms";
-import type { ComparisonRow, ImportedFigures, LmsLoanStatement } from "../types";
+"use client";
 
-// Columns: the figure, what we imported, what the LMS says now, and a flag when they disagree.
-const columns: DataTableColumn<ComparisonRow>[] = [
-  { key: "label", header: "Figure", cell: (r) => <span className="font-medium">{r.label}</span>, className: "whitespace-normal" },
-  { key: "imported", header: "Imported", cell: (r) => r.imported, className: "text-right tabular-nums" },
-  { key: "lms", header: "LMS", cell: (r) => r.lms, className: "text-right tabular-nums" },
-  { key: "differs", header: "", cell: (r) => (r.differs ? <Badge variant="outline">Differs</Badge> : null), className: "w-20" },
-];
+import { TriangleAlertIcon } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { compareWithLms } from "@/lib/lms/compare-with-lms";
+import type { ImportedFigures, LmsLoanStatement } from "../types";
+
+// Short names for the badge itself; the tooltip uses the full labels.
+const SHORT: Record<string, string> = { dpd: "DPD", emi: "EMI", pending: "Pending", due: "Due", paid: "Paid" };
 
 /**
  * @component LmsComparisonTable
- * @description Our imported figures next to the LMS ones, listing only the figures that disagree so a stale import is easy to spot. Display only; nothing is written back.
+ * @description Imported-vs-LMS check as one small amber badge next to the loan tabs ("LMS: DPD 272", "+2" when more figures disagree). The tooltip lists every figure that
+ * differs, imported value next to the LMS one. Renders nothing when everything matches. Display only; nothing is written back.
  * @param imported What our database holds for the case.
  * @param statement The loan as the LMS reports it.
  */
 export const LmsComparisonTable = ({ imported, statement, className }: { imported: ImportedFigures; statement: LmsLoanStatement; className?: string }) => {
-  // Only the figures that disagree; matching ones are already on the page's stat strip.
+  // Only the figures that disagree.
   const rows = compareWithLms(imported, statement).filter((r) => r.differs);
-  if (!rows.length) return <p className={className ? `text-sm text-muted-foreground ${className}` : "text-sm text-muted-foreground"}>Every figure matches the LMS.</p>;
-  return <DataTable className={className} columns={columns} rows={rows} getRowKey={(r) => r.key} showIndex={false} />;
+  if (!rows.length) return null;
+  const [first] = rows;
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<Badge variant="outline" className={className} />}
+        className="cursor-default border-brand-ember/40 bg-brand-peach text-foreground"
+        aria-label={`Differs from the LMS: ${rows.map((r) => `${r.label} ${r.imported} here, ${r.lms} in the LMS`).join("; ")}`}
+      >
+        <TriangleAlertIcon data-icon="inline-start" className="text-brand-ember" />
+        <span className="tabular-nums">
+          LMS: {SHORT[first.key] ?? first.label} {first.lms}
+        </span>
+        {rows.length > 1 && <span className="text-muted-foreground">+{rows.length - 1}</span>}
+      </TooltipTrigger>
+      <TooltipContent className="flex-col items-start gap-1">
+        <span className="font-medium">Differs from the LMS</span>
+        {rows.map((r) => (
+          <span key={r.key} className="tabular-nums">
+            {r.label}: {r.imported} here, {r.lms} in the LMS
+          </span>
+        ))}
+      </TooltipContent>
+    </Tooltip>
+  );
 };

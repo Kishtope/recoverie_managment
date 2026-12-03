@@ -4,6 +4,7 @@ import { beforeEach, expect, mock, test } from "bun:test";
 let role = "ADMIN";
 let existing: { id: string; status: string; ownerUserId: string | null; agreementStart: Date | null; agreementEnd: Date | null } | null;
 let nameTakenBy: { id: string } | null;
+let duplicateOwnerEmail = false;
 let ownerCandidate: { role: string; status: string; ownedAgency: { id: string } | null } | null;
 const writes: string[] = [];
 const audited: unknown[][] = [];
@@ -46,6 +47,11 @@ const db = {
   },
   user: {
     findUnique: async () => ownerCandidate,
+    create: async ({ data }: { data: Record<string, unknown> }) => {
+      if (duplicateOwnerEmail) throw Object.assign(new Error("unique"), { code: "P2002" });
+      writes.push(`user:create:${data.email}:${data.role}:${data.reportsToId}:${typeof data.passwordHash}`);
+      return { id: "newOwner" };
+    },
     update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => (writes.push(`user:${where.id}:${JSON.stringify(data)}`), {}),
   },
   agencyAccess: {
@@ -66,6 +72,7 @@ beforeEach(() => {
   role = "ADMIN";
   existing = { id: "a1", status: "ACTIVE", ownerUserId: null, agreementStart: null, agreementEnd: null };
   nameTakenBy = null;
+  duplicateOwnerEmail = false;
   ownerCandidate = { role: "AGENCY_OWNER", status: "ACTIVE", ownedAgency: null };
   writes.length = 0;
   audited.length = 0;
@@ -133,4 +140,29 @@ test("editing: sending coverage replaces the whole list", async () => {
   expect(res.status).toBe(200);
   expect(writes).toContain("access:clear");
   expect(writes).toContain("access:add:1");
+});
+
+const newOwner = { name: "Ravi Kumar", email: "ravi@example.com", mobile: "", password: "secret-123" };
+
+test("creating with a new owner makes the owner login and the agency together, links them and audits both", async () => {
+  const res = (await list.POST(json({ name: "Ajay Agency", newOwner }))) as Response;
+  expect(res.status).toBe(201);
+  // The owner reports to the creating Admin, gets a hashed password and is linked back to the new agency.
+  expect(writes).toContain("user:create:ravi@example.com:AGENCY_OWNER:u1:string");
+  expect(writes).toContain('user:newOwner:{"agencyId":"a1"}');
+  expect(writes.find((w) => w.startsWith("create:"))).toContain("ownerUserId");
+  expect(audited.map((a) => a[1])).toEqual(["user.create", "agency.create"]);
+});
+
+test("a duplicate owner email is a 409 and no agency audit is written; picking both an existing and a new owner is a 400", async () => {
+  duplicateOwnerEmail = true;
+  expect(((await list.POST(json({ name: "Ajay Agency", newOwner }))) as Response).status).toBe(409);
+  expect(audited).toEqual([]);
+  duplicateOwnerEmail = false;
+  expect(((await list.POST(json({ name: "Ajay Agency", ownerUserId: "o1", newOwner }))) as Response).status).toBe(400);
+});
+
+test("an invalid new owner (short password) is a 400 before anything is written", async () => {
+  expect(((await list.POST(json({ name: "Ajay Agency", newOwner: { ...newOwner, password: "short" } }))) as Response).status).toBe(400);
+  expect(writes).toEqual([]);
 });

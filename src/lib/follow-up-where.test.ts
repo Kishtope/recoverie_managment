@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { followUpWhere } from "./follow-up-where";
+import { FOLLOW_UP_TABS, followUpTabWhere, followUpWhere, isVoiceTab, partyWhere } from "./follow-up-where";
 
 const TODAY = "2026-11-17";
 const day = (s: string) => new Date(`${s}T00:00:00.000Z`);
@@ -19,4 +19,33 @@ test("none matches loans with no follow-up; unknown or all adds no condition", (
   expect(followUpWhere("all", TODAY)).toEqual({});
   expect(followUpWhere("<script>", TODAY)).toEqual({});
   expect(followUpWhere(null, TODAY)).toEqual({});
+});
+
+test("the voice tabs list active cases by who the latest voice note came from", () => {
+  expect(followUpTabWhere("customer-voice", TODAY)).toEqual({ status: "ACTIVE", lastVoiceSource: "CUSTOMER" });
+  expect(followUpTabWhere("retailer-voice", TODAY)).toEqual({ status: "ACTIVE", lastVoiceSource: "RETAILER" });
+  expect(isVoiceTab("customer-voice")).toBe(true);
+  expect(isVoiceTab("retailer-voice")).toBe(true);
+  expect(isVoiceTab("today")).toBe(false);
+  expect(isVoiceTab(null)).toBe(false);
+});
+
+test("the existing tabs are unchanged and part-payment (its own API) or an unknown tab adds no loans condition", () => {
+  expect(followUpTabWhere("new", TODAY)).toEqual({ status: "ACTIVE", lastContactedAt: null, nextFollowUpOn: null });
+  expect(followUpTabWhere("today", TODAY)).toEqual({ status: "ACTIVE", nextFollowUpOn: { lte: day(TODAY) } });
+  expect(followUpTabWhere("closed", TODAY)).toEqual({ status: "CLOSED" });
+  expect(followUpTabWhere("part-payment", TODAY)).toEqual({});
+  expect(followUpTabWhere("nope", TODAY)).toEqual({});
+});
+
+test("the page and the server agree on the tab list", async () => {
+  const { FOLLOW_UP_TABS: pageTabs } = await import("@/features/follow-ups/types");
+  expect([...pageTabs]).toEqual([...FOLLOW_UP_TABS]);
+});
+
+test("the party split keeps customers without a retailer apart from retailer-held ones; anything else adds no condition", () => {
+  expect(partyWhere("customer")).toEqual({ customer: { retailerId: null } });
+  expect(partyWhere("retailer")).toEqual({ customer: { retailerId: { not: null } } });
+  expect(partyWhere("nope")).toEqual({});
+  expect(partyWhere(null)).toEqual({});
 });

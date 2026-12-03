@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { callPerformance } from "./calls";
 import { dailyCollection, dpdBreakdown, outcomeBreakdown, summarizeLoans, userWiseRows, type PeriodLoanRow } from "./loans";
-import { classifyPtp } from "./ptp";
+import { classifyPtp, classifyPtpPlan, ptpInstalmentsOf } from "./ptp";
 
 const row = (over: Partial<PeriodLoanRow>): PeriodLoanRow => ({ loanId: "l", agentId: "a1", overdue: 1000, dpd: 10, outcomes: [], ptp: null, collected: 0, ...over });
 
@@ -78,4 +78,40 @@ test("call performance: ringing calls are ignored, talk time averages connected 
   ]);
   expect(out).toMatchObject({ calls: 4, connected: 2, missed: 1, failed: 1, avgTalkSec: 120, inboundMissed: 2, calledBack: 1, callbackPct: 50 });
   expect(callPerformance([])).toMatchObject({ calls: 0, avgTalkSec: null, callbackPct: null });
+});
+
+test("classifyPtpPlan: one instalment behaves like classifyPtp", () => {
+  const base = { instalments: [{ date: "2026-11-10", amount: 5000 }], graceDays: 2, today: "2026-11-11", madeOn: "2026-11-08" };
+  expect(classifyPtpPlan({ ...base, payments: [{ day: "2026-11-10", amount: 5000 }] })).toBe("kept");
+  expect(classifyPtpPlan({ ...base, payments: [{ day: "2026-11-10", amount: 4999 }] })).toBe("upcoming");
+  expect(classifyPtpPlan({ ...base, today: "2026-11-13", payments: [{ day: "2026-11-10", amount: 2000 }] })).toBe("broken");
+  expect(classifyPtpPlan({ ...base, payments: [{ day: "2026-11-07", amount: 5000 }] })).toBe("upcoming"); // paid before the promise: not counted
+  expect(classifyPtpPlan({ ...base, instalments: [{ date: "2026-11-10", amount: null }], payments: [{ day: "2026-11-10", amount: 1 }] })).toBe("kept");
+});
+
+test("classifyPtpPlan: kept only when every instalment is kept inside its grace window", () => {
+  const plan = [
+    { date: "2026-11-10", amount: 1000 },
+    { date: "2026-11-12", amount: 2000 },
+  ];
+  const base = { instalments: plan, graceDays: 1, madeOn: "2026-11-08" };
+  const first = { day: "2026-11-10", amount: 1000 };
+  const second = { day: "2026-11-13", amount: 2000 };
+  expect(classifyPtpPlan({ ...base, today: "2026-11-13", payments: [first, second] })).toBe("kept");
+  // First instalment paid, second not yet due: still upcoming.
+  expect(classifyPtpPlan({ ...base, today: "2026-11-11", payments: [first] })).toBe("upcoming");
+  // First instalment missed once its grace is over: broken even though the second may still come.
+  expect(classifyPtpPlan({ ...base, today: "2026-11-12", payments: [] })).toBe("broken");
+  // Second paid after its grace window: broken.
+  expect(classifyPtpPlan({ ...base, today: "2026-11-20", payments: [first, { day: "2026-11-14", amount: 2000 }] })).toBe("broken");
+  // One lump sum covering both amounts on the first day keeps both.
+  expect(classifyPtpPlan({ ...base, today: "2026-11-20", payments: [{ day: "2026-11-10", amount: 3000 }] })).toBe("kept");
+  // Instalments given out of order are sorted first.
+  expect(classifyPtpPlan({ ...base, instalments: [plan[1], plan[0]], today: "2026-11-13", payments: [first, second] })).toBe("kept");
+});
+
+test("ptpInstalmentsOf falls back to the summary for old rows with no instalments", () => {
+  expect(ptpInstalmentsOf({ ptpDate: "2026-11-10", ptpAmount: 500 })).toEqual([{ date: "2026-11-10", amount: 500 }]);
+  expect(ptpInstalmentsOf({ ptpDate: null, ptpAmount: null })).toEqual([]);
+  expect(ptpInstalmentsOf({ ptpDate: "2026-11-10", ptpAmount: 500, instalments: [{ date: "2026-11-09", amount: 100 }] })).toEqual([{ date: "2026-11-09", amount: 100 }]);
 });

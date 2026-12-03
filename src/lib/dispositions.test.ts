@@ -61,3 +61,8 @@ test("suggested follow-up dates: busy today, no answer / callback tomorrow, part
   expect(suggestFollowUp("PART_PAID", "2026-11-30")).toBe("2026-12-07");
   for (const choice of ["PTP", "PAID", "REFUSED", "DISPUTE", "WRONG_NUMBER", "NOT_INTERESTED", ""]) expect(suggestFollowUp(choice, "2026-11-30")).toBe("");
 });
+
+test("a PTP plan follows up on its earliest date, whatever order the rows come in", () => {
+  const r = planDispositionEffects(fresh, { outcome: "PTP", ptpDate: "2026-11-25", ptpPlan: [{ date: "2026-11-25" }, { date: "2026-11-19" }, { date: "2026-11-22" }] }, NOW);
+  expect(r.nextFollowUpOn).toBe("2026-11-19");
+});

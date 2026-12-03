@@ -43,7 +43,8 @@ export const callScopeWhere = (user: CurrentUser): Prisma.CallWhereInput => {
 
 // Prisma `where` for the Loan table limited to what `user` may see. Ownership follows the ACTIVE allocation only,
 // so an agent whose case was reassigned stops seeing it. Admin: all. Manager: their team's cases + loans in their company/branch grants.
-// Agency owner: their agency's cases. Agent: only cases allocated to them.
+// Agency owner: their agency's cases. Agent: cases allocated to them, plus cases where they are the backup (secondary) agent. A backup agent also
+// counts for the manager / agency owner they report to.
 export const loanScopeWhere = (user: CurrentUser): Prisma.LoanWhereInput => {
   const active = (where: Prisma.AllocationWhereInput): Prisma.LoanWhereInput => ({ allocations: { some: { active: true, ...where } } });
   switch (user.role) {
@@ -54,15 +55,22 @@ export const loanScopeWhere = (user: CurrentUser): Prisma.LoanWhereInput => {
         OR: [
           active({ agentId: user.id }),
           active({ agent: { reportsToId: user.id } }),
+          { secondaryAgentId: user.id },
+          { secondaryAgent: { reportsToId: user.id } },
           ...user.access.map(({ company, branch }) => ({ company: company as never, branch })),
         ],
       };
     case "AGENCY_OWNER":
-      return active(user.agencyId ? { agencyId: user.agencyId } : { agentId: user.id });
+      return user.agencyId
+        ? { OR: [active({ agencyId: user.agencyId }), { secondaryAgent: { agencyId: user.agencyId } }] }
+        : { OR: [active({ agentId: user.id }), { secondaryAgentId: user.id }] };
     default:
-      return active({ agentId: user.id });
+      return { OR: [active({ agentId: user.id }), { secondaryAgentId: user.id }] };
   }
 };
 
-// Loans currently allocated to this user. Workers act (call, record outcomes, count on their dashboard) only on these;.
-export const ownCaseWhere = (userId: string): Prisma.LoanWhereInput => ({ allocations: { some: { active: true, agentId: userId } } });
+// Loans where this user is the primary agent (the active allocation). Dashboard numbers and credit count only these.
+export const primaryCaseWhere = (userId: string): Prisma.LoanWhereInput => ({ allocations: { some: { active: true, agentId: userId } } });
+
+// Loans this user may act on (call, record outcomes and payments): the ones they hold, plus the ones where they are the backup agent.
+export const ownCaseWhere = (userId: string): Prisma.LoanWhereInput => ({ OR: [primaryCaseWhere(userId), { secondaryAgentId: userId }] });

@@ -5,14 +5,17 @@ import { callingWindowMessage, isWithinCallingWindow } from "@/lib/calling-windo
 import { STALE_CALL_HOURS, isWorkerRole } from "@/lib/constants";
 import { checkCallRules } from "@/lib/call-rules";
 import { countCallsToday } from "@/lib/calls-today";
-import { countBrokenPromises, deriveCaseStatus, derivePtpStatus, deriveRiskTag, ptpStatusAt } from "@/lib/case-status";
+import { countBrokenPromises, countKeptPromises, deriveCaseStatus, derivePtpStatus, deriveRiskTag, ptpStatusAt } from "@/lib/case-status";
 import { fromDbDate, todayIst } from "@/lib/dates";
 import { dispositionInclude, toDispositionItem } from "@/lib/disposition-item";
-import { maskMobile } from "@/lib/mask";
+import { maskMobile, maskPan } from "@/lib/mask";
+import { completeCovered, partPaymentSelect, toPartPaymentItem } from "@/lib/part-payment";
 import { prisma } from "@/lib/prisma";
 import { getSetting } from "@/lib/settings";
+import { loadSettlementDetail } from "@/lib/settlement-detail";
 import { findPendingCall, pendingCallWhere } from "@/lib/telephony/pending";
 import { callItemSelect, toCallItem } from "@/lib/telephony/serialize";
+import { loadMessages } from "@/lib/messages";
 import { updateOverdueSchema } from "@/features/cases/schemas";
 import type { CallBlocked, LoanDetail } from "@/features/cases/types";
 
@@ -33,8 +36,10 @@ export const GET = async (_req: Request, ctx: { params: Promise<{ id: string }> 
   const l = await prisma.loan.findFirst({
     where: { AND: [{ id }, loanScopeWhere(auth.user)] },
     include: {
-      customer: { include: { retailer: { select: { id: true, code: true, name: true, city: true, mobile: true } } } },
+      customer: { include: { phones: { select: { id: true, mobile: true, label: true }, orderBy: { createdAt: "asc" } }, retailer: { select: { id: true, code: true, name: true, city: true, mobile: true } } } },
       allocations: { where: { active: true }, take: 1, select: { assignedOn: true, agent: { select: { id: true, name: true, role: true } } } },
+      product: { select: { id: true, code: true, name: true } },
+      secondaryAgent: { select: { id: true, name: true } },
       dispositions: { orderBy: { createdAt: "desc" }, include: dispositionInclude },
       payments: { orderBy: { paidOn: "desc" }, select: { id: true, amount: true, paidOn: true, mode: true, receiptNo: true, source: true } },
     },
@@ -43,11 +48,13 @@ export const GET = async (_req: Request, ctx: { params: Promise<{ id: string }> 
 
   const holder = l.allocations[0]?.agent ?? null;
   const agent = holder ? { id: holder.id, name: holder.name } : null;
-  const canAddOutcome = isWorkerRole(auth.user.role) && agent?.id === auth.user.id && l.status === "ACTIVE";
+  const canAddOutcome = isWorkerRole(auth.user.role) && (agent?.id === auth.user.id || l.secondaryAgentId === auth.user.id) && l.status === "ACTIVE";
 
   // Calls on this case (newest first; numbers are already masked). Everyone who can see the case sees its calls.
   const callRows = await prisma.call.findMany({ where: { loanId: id }, select: callItemSelect, orderBy: { startedAt: "desc" }, take: 100 });
   const calls = callRows.map(toCallItem);
+  // Messages sent to the customer from this case (WhatsApp templates), newest first, with the sender's name.
+  const messages = await loadMessages(id);
 
   // For the owning agent: the call they are on (ringing) or still owe an outcome for, and why the Call button might be off.
   let currentCall = null;
@@ -75,8 +82,18 @@ export const GET = async (_req: Request, ctx: { params: Promise<{ id: string }> 
     else if (!l.customer.mobilePrimary && !l.customer.mobileAlt) callBlocked = { reason: "NO_NUMBER", message: "No phone number on file" };
   }
   const today = todayIst();
-  const history = l.dispositions.map((d) => ({ outcome: d.outcome, ptpDate: fromDbDate(d.ptpDate), day: todayIst(d.createdAt) }));
+  // The open part-payment plan, if any; settled first so one that payments have already covered shows as done, not open.
+  const planRows = await prisma.partPayment.findMany({ where: { loanId: id, status: "ACTIVE" }, select: partPaymentSelect, take: 1 });
+  const planPaid = await completeCovered(planRows);
+  const openPlan = planRows.find((p) => p.status === "ACTIVE");
+  // A multi-date promise is only broken once its last instalment day has passed unpaid.
+  const history = l.dispositions.map((d) => ({ outcome: d.outcome, ptpDate: fromDbDate(d.ptpInstalments.at(-1)?.dueOn ?? d.ptpDate), day: todayIst(d.createdAt) }));
   const paymentDays = l.payments.map((p) => ({ paidOn: fromDbDate(p.paidOn) as string }));
+  // One-time settlement offers on the customer's loans, plus what the signed-in user may do with them.
+  const settlementDetail = await loadSettlementDetail(l, auth.user, canAddOutcome, today);
+  // Activity counts for the KPI strip: every call placed on this case (the calls list above is capped) and how its promises ended.
+  const callsMade = await prisma.call.count({ where: { loanId: id } });
+  const stats = { callsMade, ptpKept: countKeptPromises(history, today, paymentDays), ptpBroken: countBrokenPromises(history, today, paymentDays) };
   const loan: LoanDetail = {
     id: l.id,
     agreementNo: l.agreementNo,
@@ -98,8 +115,13 @@ export const GET = async (_req: Request, ctx: { params: Promise<{ id: string }> 
     doNotCall: l.customer.doNotCall,
     notReachableCount: l.notReachableCount,
     retailer: l.customer.retailer,
+    product: l.product,
+    stats,
+    canSetProduct: (auth.user.role === "ADMIN" || auth.user.role === "MANAGER") && l.status === "ACTIVE",
     payments: l.payments.map((p) => ({ id: p.id, amount: p.amount.toNumber(), paidOn: fromDbDate(p.paidOn) as string, mode: p.mode, receiptNo: p.receiptNo, source: p.source === "MANUAL" ? ("MANUAL" as const) : ("IMPORT" as const) })),
+    ...settlementDetail,
     canRecordPayment: l.status === "ACTIVE" && (canAddOutcome || !isWorkerRole(auth.user.role)),
+    partPayment: openPlan ? toPartPaymentItem(openPlan, planPaid.get(openPlan.id) ?? 0, today) : null,
     canManageCompliance: !isWorkerRole(auth.user.role),
     customer: {
       name: l.customer.name,
@@ -109,14 +131,26 @@ export const GET = async (_req: Request, ctx: { params: Promise<{ id: string }> 
       address: l.customer.address,
       pin: l.customer.pin,
       area: l.customer.area,
+      state: l.customer.state,
+      landmark: l.customer.landmark,
+      dob: fromDbDate(l.customer.dob),
+      pan: maskPan(l.customer.pan),
+      email: l.customer.email,
+      residenceType: l.customer.residenceType,
+      landlordName: l.customer.landlordName,
+      occupation: l.customer.occupation,
+      workAddress: l.customer.workAddress,
+      extraPhones: l.customer.phones.map((ph) => ({ id: ph.id, mobile: maskMobile(ph.mobile), label: ph.label })),
     },
     agent,
+    secondaryAgent: l.secondaryAgent,
     canAddOutcome,
     canReassign: !isWorkerRole(auth.user.role) && l.status === "ACTIVE",
     canCall: canAddOutcome && callBlocked === null,
     callBlocked,
     currentCall,
     calls,
+    messages,
     // Each promise carries its own state (pending / kept / broken) so the history shows how every one ended.
     dispositions: l.dispositions.map((d, i) => toDispositionItem(d, d.outcome === "PTP" ? ptpStatusAt(history, i, today, paymentDays) : null)),
   };

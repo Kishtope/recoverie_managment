@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { prisma } from "@/lib/prisma";
 import type { Customer, Loan, Prisma } from "@/generated/prisma/client";
 import type { LoanRow } from "@/features/imports/schemas";
 import { applyInChunks, type ApplyResult, type Outcome } from "./shared";
 
 // `retailerId` is set for a Retailer row that passed the retailer checks; Caller rows leave it out.
-export type ValidLoanRow = { row: number; data: LoanRow; retailerId?: string };
+// `productId` is the Products row the row's product code matched (set by applyLoans); a blank or unknown code leaves the loan's product alone.
+export type ValidLoanRow = { row: number; data: LoanRow; retailerId?: string; productId?: string };
 
 // Normalises a stored value for comparison (Decimal -> number, Date -> millis).
 const comparable = (v: unknown) => {
@@ -56,6 +58,7 @@ const split = ({
   ref2Mobile,
   assignmentType: _type,
   retailerCode: _code,
+  productCode: _productCode,
   shopName: _shop,
   retailerName: _owner,
   retailerMobile: _retailerMobile,
@@ -95,12 +98,13 @@ const split = ({
 const updateExisting = async (
   tx: Prisma.TransactionClient,
   stored: Loan & { customer: Customer },
-  { data, retailerId }: ValidLoanRow,
+  { data, retailerId, productId }: ValidLoanRow,
   importId: string,
 ): Promise<Outcome> => {
   const { customer, loan } = split(data);
   const customerChanges = { ...changes(stored.customer, customer), ...retailerPatch(stored.customer.retailerId, retailerId, importId) };
-  const loanChanges = changes(stored, loan);
+  // A loan whose rate an Admin corrected keeps its ROI and EMI amount; the file's values for those two are ignored.
+  const loanChanges = changes(stored, { ...loan, ...(stored.rateCorrectedAt ? { roi: undefined, emiAmount: undefined } : {}), productId });
   if (!Object.keys(customerChanges).length && !Object.keys(loanChanges).length) return "unchanged";
   if (Object.keys(customerChanges).length) await tx.customer.update({ where: { id: stored.customerId }, data: customerChanges });
   await tx.loan.update({ where: { id: stored.id }, data: { ...loanChanges, lastImportId: importId } });
@@ -108,7 +112,7 @@ const updateExisting = async (
 };
 
 // Slow path for a new loan whose row carries a hub customer id: the customer may already exist (or appear earlier in the same chunk).
-const createWithHubCustomer = async (tx: Prisma.TransactionClient, { data, retailerId }: ValidLoanRow, importId: string): Promise<Outcome> => {
+const createWithHubCustomer = async (tx: Prisma.TransactionClient, { data, retailerId, productId }: ValidLoanRow, importId: string): Promise<Outcome> => {
   const { agreementNo, customer, loan } = split(data);
   const known = await tx.customer.findUnique({ where: { hubCustomerId: customer.hubCustomerId! } });
   let customerId: string;
@@ -120,7 +124,7 @@ const createWithHubCustomer = async (tx: Prisma.TransactionClient, { data, retai
   } else {
     customerId = (await tx.customer.create({ data: { ...customer, ...retailerPatch(null, retailerId, importId) } })).id;
   }
-  await tx.loan.create({ data: { agreementNo, customerId, ...loan, lastImportId: importId } });
+  await tx.loan.create({ data: { agreementNo, customerId, ...loan, productId, lastImportId: importId } });
   return "created";
 };
 
@@ -142,14 +146,19 @@ const applyLoanChunk = async (tx: Prisma.TransactionClient, items: ValidLoanRow[
 
   if (fresh.length) {
     // Ids are made here (createMany does not return them on MySQL) so each loan can point at its new customer.
-    const rows = fresh.map((index) => ({ customerId: randomUUID(), retailerId: items[index].retailerId, ...split(items[index].data) }));
+    const rows = fresh.map((index) => ({ customerId: randomUUID(), retailerId: items[index].retailerId, productId: items[index].productId, ...split(items[index].data) }));
     await tx.customer.createMany({ data: rows.map(({ customerId, customer, retailerId }) => ({ id: customerId, ...customer, ...retailerPatch(null, retailerId, importId) })) });
-    await tx.loan.createMany({ data: rows.map(({ customerId, agreementNo, loan }) => ({ agreementNo, customerId, ...loan, lastImportId: importId })) });
+    await tx.loan.createMany({ data: rows.map(({ customerId, agreementNo, loan, productId }) => ({ agreementNo, customerId, ...loan, productId, lastImportId: importId })) });
     fresh.forEach((index) => (outcomes[index] = "created"));
   }
   return outcomes;
 };
 
 // Upserts the validated Loans rows by agreement no. Blank cells leave stored values untouched; loans missing from the file are not touched.
-export const applyLoans = (rows: ValidLoanRow[], importId: string): Promise<ApplyResult> =>
-  applyInChunks(rows, (tx, items) => applyLoanChunk(tx, items, importId), (item) => item.data.agreementNo);
+export const applyLoans = async (rows: ValidLoanRow[], importId: string): Promise<ApplyResult> => {
+  // Matches each row's product code to an active product once up front, so the chunks carry plain ids.
+  const products = await prisma.product.findMany({ where: { active: true }, select: { id: true, code: true } });
+  const idByCode = new Map(products.map((p) => [p.code, p.id]));
+  const withProducts = rows.map((r) => ({ ...r, productId: r.data.productCode ? idByCode.get(r.data.productCode.trim().toUpperCase()) : undefined }));
+  return applyInChunks(withProducts, (tx, items) => applyLoanChunk(tx, items, importId), (item) => item.data.agreementNo);
+};

@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import { requireUser, ownCaseWhere } from "@/lib/auth";
-import { monthStart, todayIst } from "@/lib/dates";
+import { requireUser, primaryCaseWhere } from "@/lib/auth";
+import { monthStart, toDbDate, todayIst } from "@/lib/dates";
 import { followUpWhere } from "@/lib/follow-up-where";
 import { loadPeriodData } from "@/lib/metrics/period";
 import { summarizeLoans } from "@/lib/metrics/loans";
+import { duePtpAmount } from "@/lib/metrics/ptp";
 import { prisma } from "@/lib/prisma";
 import { monthDays, pctOf } from "@/lib/scorecard";
 import type { AgentDashboard } from "@/features/dashboard/types";
@@ -14,7 +15,7 @@ export const GET = async () => {
   if ("error" in auth) return auth.error;
 
   const today = todayIst();
-  const scope = ownCaseWhere(auth.user.id);
+  const scope = primaryCaseWhere(auth.user.id);
   const monthStartIst = new Date(`${monthStart(today)}T00:00:00+05:30`);
 
   const dayStartIst = new Date(`${today}T00:00:00+05:30`);
@@ -27,7 +28,7 @@ export const GET = async () => {
     // PTP amount lives on the latest disposition, so read it from there for the loans due today.
     prisma.loan.findMany({
       where: { AND: [scope, followUpWhere("today", today), { lastOutcome: "PTP" }] },
-      select: { dispositions: { orderBy: { createdAt: "desc" }, take: 1, select: { ptpAmount: true } } },
+      select: { dispositions: { orderBy: { createdAt: "desc" }, take: 1, select: { ptpAmount: true, ptpInstalments: { where: { dueOn: { lte: toDbDate(today) } }, select: { amount: true } } } } },
     }),
     prisma.loan.aggregate({ where: scope, _sum: { overdueAmount: true } }),
     prisma.disposition.aggregate({
@@ -56,7 +57,7 @@ export const GET = async () => {
     totalCases,
     todayFollowUps,
     overdueFollowUps,
-    duePtps: { count: duePtpLoans.length, amount: duePtpLoans.reduce((sum, l) => sum + (l.dispositions[0]?.ptpAmount?.toNumber() ?? 0), 0) },
+    duePtps: { count: duePtpLoans.length, amount: duePtpLoans.reduce((sum, l) => sum + duePtpAmount(l.dispositions[0]), 0) },
     dueAmount: due._sum.overdueAmount?.toNumber() ?? 0,
     missedCallbacks,
     callsToday: { connected: callsConnected, total: callsTotal },

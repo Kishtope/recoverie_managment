@@ -33,3 +33,10 @@ test("a repeated agreement number keeps its last row", () => {
   const plan = planEmiSync([row({ DueAmount: "1" }), row({ DueAmount: "2" })], new Map([["A1", loan()]]));
   expect(plan.changes[0].patch.overdueAmount).toBe(2);
 });
+
+test("a loan with a corrected rate keeps its EMI amount; the other figures still sync", () => {
+  const plan = planEmiSync([row({ EMIAmount: 1700 })], new Map([["A1", loan({ rateCorrected: true })]]));
+  expect(plan.changes[0].patch).toEqual({ overdueAmount: 13, pendingEmis: 1, penaltyCharges: 5 });
+  const uncorrected = planEmiSync([row({ EMIAmount: 1700 })], new Map([["A1", loan()]]));
+  expect(uncorrected.changes[0].patch.emiAmount).toBe(1700);
+});

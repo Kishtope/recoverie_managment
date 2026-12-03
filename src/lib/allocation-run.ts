@@ -2,7 +2,7 @@ import { loanScopeWhere, userScopeWhere } from "@/lib/auth";
 import type { CurrentUser } from "@/lib/access";
 import { logAudit } from "@/lib/audit";
 import { planAllocation, summarizePlan, type PlanLoan } from "@/lib/allocation-plan";
-import { dpdBucketWhere } from "@/lib/dpd-bucket";
+import { dpdBucketWhere, parseBuckets } from "@/lib/dpd-bucket";
 import { todayIst } from "@/lib/dates";
 import { notify } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
@@ -30,7 +30,7 @@ export const runAutoAllocation = async ({
 }: Pick<AutoAllocateInput, "rule" | "agentIds" | "bucket" | "dryRun"> & { user: CurrentUser; agreementNos?: string[] }): Promise<AllocationRunOutcome> => {
   const people = await prisma.user.findMany({
     where: { AND: [userScopeWhere(user), { id: { in: agentIds }, status: "ACTIVE", role: { in: ["AGENT", "CALLER"] } }] },
-    select: { id: true, name: true, agencyId: true, access: { select: { company: true, branch: true } }, _count: { select: { allocations: { where: { active: true } } } } },
+    select: { id: true, name: true, agencyId: true, dpdBuckets: true, access: { select: { company: true, branch: true } }, _count: { select: { allocations: { where: { active: true } } } } },
   });
   if (people.length === 0) return { ok: false, error: "Choose active agents inside your team" };
 
@@ -59,7 +59,7 @@ export const runAutoAllocation = async ({
 
   const plan = planAllocation(
     loans,
-    people.map((p) => ({ id: p.id, load: p._count.allocations, branches: p.access.map((a) => `${a.company}|${a.branch}`) })),
+    people.map((p) => ({ id: p.id, load: p._count.allocations, branches: p.access.map((a) => `${a.company}|${a.branch}`), buckets: parseBuckets(p.dpdBuckets) })),
     rule,
   );
 

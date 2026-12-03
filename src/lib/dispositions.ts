@@ -14,6 +14,8 @@ export type LoanFollowUpState = {
 export type DispositionInput = {
   outcome: OutcomeCode;
   ptpDate?: string;
+  // Dated instalments of a promise (any order); the earliest one is the next follow-up.
+  ptpPlan?: { date: string }[];
   nextFollowUpOn?: string;
 };
 
@@ -23,6 +25,10 @@ export type LoanFollowUpUpdate = LoanFollowUpState & {
   lastContactedAt: Date;
   nextFollowUpOn: string | null;
 };
+
+// The earliest promised day of a PTP: from the instalment plan when there is one, else the single ptpDate.
+const earliestPtpDate = (input: DispositionInput): string | undefined =>
+  input.ptpPlan?.length ? input.ptpPlan.map((r) => r.date).sort()[0] : input.ptpDate;
 
 // Decides how one outcome changes a loan: next follow-up date, not-reachable streak, field-visit flag and escalation.
 // Pure (no DB, no clock): `now` is passed in so tests can fix it.
@@ -35,7 +41,7 @@ export const planDispositionEffects = (
   // A PTP always follows up on the promised day; PAID / WRONG_NUMBER / REFUSED_DISPUTE / NOT_INTERESTED end the follow-up.
   const nextFollowUpOn =
     input.outcome === "PTP"
-      ? (input.ptpDate ?? null)
+      ? (earliestPtpDate(input) ?? null)
       : input.outcome === "PAID" || input.outcome === "WRONG_NUMBER" || input.outcome === "REFUSED_DISPUTE" || input.outcome === "NOT_INTERESTED"
         ? null
         : (input.nextFollowUpOn ?? null);

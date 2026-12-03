@@ -19,6 +19,7 @@ const tx = {
     update: async ({ data }: { data: Record<string, unknown> }) => void writes.push(`close:${data.active}:${data.activeLoanId}`),
     create: async ({ data }: { data: Record<string, unknown> }) => void writes.push(`open:${data.agentId}:${data.activeLoanId}`),
   },
+  loan: { updateMany: async () => ({ count: 0 }) },
   notification: { createMany: async ({ data }: { data: Record<string, unknown>[] }) => (notified.push(...data), { count: data.length }) },
 };
 mock.module("@/lib/prisma", () => ({

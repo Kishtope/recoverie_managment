@@ -2,6 +2,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { PaymentRow } from "@/features/imports/schemas";
 import type { ImportRowError } from "@/features/imports/types";
 import { prisma } from "@/lib/prisma";
+import { completeSettlementsFor } from "@/lib/settlement-payments";
 import { applyInChunks, chunk, type ApplyResult, type Outcome } from "./shared";
 
 export type ValidPaymentRow = { row: number; data: PaymentRow };
@@ -47,8 +48,8 @@ const applyPaymentChunk = async (
 };
 
 // Imports validated Payments rows: each row is matched to its loan by agreement no. (no match = an error row, never a silent skip),
-// then written in chunks. Re-uploading a file creates nothing new.
-export const applyPayments = async (rows: ValidPaymentRow[], importId: string): Promise<ApplyResult> => {
+// then written in chunks. Re-uploading a file creates nothing new. Afterwards settlements the payments now cover are completed.
+export const applyPayments = async (rows: ValidPaymentRow[], importId: string, userId?: string): Promise<ApplyResult> => {
   const agreements = [...new Set(rows.map((r) => r.data.agreementNo))];
   const loans = new Map<string, string>();
   for (const part of chunk(agreements, 1000)) {
@@ -64,5 +65,11 @@ export const applyPayments = async (rows: ValidPaymentRow[], importId: string): 
   }
 
   const written = await applyInChunks(resolved, (tx, items) => applyPaymentChunk(tx, items, importId), (item) => item.data.agreementNo);
+  // New payments may cover approved settlements. A problem here must not fail the import: the morning job reconciles again.
+  try {
+    await completeSettlementsFor(resolved.map((r) => r.loanId), { userId });
+  } catch (error) {
+    console.error("Settlement reconciliation after payments import failed", error);
+  }
   return { ...written, errors: [...errors, ...written.errors] };
 };

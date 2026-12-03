@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { ChevronsUpDownIcon, LogOutIcon } from "lucide-react";
+import { ChevronsUpDownIcon, KeyRoundIcon, LogOutIcon } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -90,6 +90,10 @@ export const NavUser = () => {
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
               <DropdownMenuGroup>
+                <DropdownMenuItem onClick={() => router.push("/account/password")}>
+                  <KeyRoundIcon />
+                  Change password
+                </DropdownMenuItem>
                 <DropdownMenuItem
                   disabled={isSigningOut}
                   onClick={() => signOut(undefined, { onSuccess: () => router.replace("/sign-in") })}

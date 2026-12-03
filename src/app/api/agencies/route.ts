@@ -3,6 +3,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { logAudit } from "@/lib/audit";
 import { requireUser } from "@/lib/auth";
 import { toDbDate } from "@/lib/dates";
+import { hashPassword } from "@/lib/password";
 import { prisma } from "@/lib/prisma";
 import { createAgencySchema } from "@/features/agencies/schemas";
 import type { AgencyListResponse } from "@/features/agencies/types";
@@ -40,14 +41,15 @@ export const GET = async (req: Request) => {
 };
 
 // Creates an agency. When an owner is given, that user is linked to the agency in the same transaction (agencyId on the user, ownerUserId on the agency).
-// A duplicate name or an owner who already owns another agency is a 409. Admin only.
+// Instead of picking an owner, the Admin may send `newOwner`: that Agency owner login is then created in the same transaction (reporting to the
+// creating Admin, like any non-Admin user) and linked as the owner. A duplicate name, a duplicate owner email / mobile or an owner who already owns another agency is a 409. Admin only.
 export const POST = async (req: Request) => {
   const auth = await requireUser(["ADMIN"]);
   if ("error" in auth) return auth.error;
 
   const parsed = createAgencySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 400 });
-  const { access, ownerUserId, agreementStart, agreementEnd, ...rest } = parsed.data;
+  const { access, ownerUserId, newOwner, agreementStart, agreementEnd, ...rest } = parsed.data;
 
   if (await prisma.agency.findUnique({ where: { name: rest.name }, select: { id: true } })) {
     return NextResponse.json({ error: "An agency with this name already exists" }, { status: 409 });
@@ -59,12 +61,25 @@ export const POST = async (req: Request) => {
   // Each company + branch once, even if the form sent a pair twice.
   const coverage = [...new Map((access ?? []).map((a) => [`${a.company}|${a.branch}`, a])).values()];
 
+  // Hashed before the transaction so the bcrypt work does not hold it open.
+  const newOwnerHash = newOwner ? await hashPassword(newOwner.password) : null;
+  let newOwnerId: string | null = null;
+
   try {
     const created = await prisma.$transaction(async (tx) => {
+      // The new owner first, so the agency can point at them; they are linked back to the agency below.
+      if (newOwner && newOwnerHash) {
+        const owner = await tx.user.create({
+          data: { name: newOwner.name, email: newOwner.email, mobile: newOwner.mobile, role: "AGENCY_OWNER", passwordHash: newOwnerHash, reportsToId: auth.user.id },
+          select: { id: true },
+        });
+        newOwnerId = owner.id;
+      }
+      const linkedOwnerId = newOwnerId ?? ownerUserId ?? null;
       const agency = await tx.agency.create({
         data: {
           ...rest,
-          ownerUserId: ownerUserId ?? null,
+          ownerUserId: linkedOwnerId,
           agreementStart: agreementStart ? toDbDate(agreementStart) : null,
           agreementEnd: agreementEnd ? toDbDate(agreementEnd) : null,
           createdById: auth.user.id,
@@ -72,12 +87,14 @@ export const POST = async (req: Request) => {
         },
         select: { id: true },
       });
-      if (ownerUserId) await tx.user.update({ where: { id: ownerUserId }, data: { agencyId: agency.id } });
+      if (linkedOwnerId) await tx.user.update({ where: { id: linkedOwnerId }, data: { agencyId: agency.id } });
       return tx.agency.findUniqueOrThrow({ where: { id: agency.id }, select: agencySelect });
     });
-    await logAudit(auth.user.id, "agency.create", "Agency", created.id, { name: created.name, ownerUserId: ownerUserId ?? null });
+    if (newOwner && newOwnerId) await logAudit(auth.user.id, "user.create", "User", newOwnerId, { role: "AGENCY_OWNER", email: newOwner.email, agencyId: created.id });
+    await logAudit(auth.user.id, "agency.create", "Agency", created.id, { name: created.name, ownerUserId: newOwnerId ?? ownerUserId ?? null });
     return NextResponse.json({ agency: toAgencyItem(created) }, { status: 201 });
   } catch (e) {
+    if (isUniqueError(e) && newOwner) return NextResponse.json({ error: "A user with this email or mobile already exists" }, { status: 409 });
     if (isUniqueError(e)) return NextResponse.json({ error: "That name or owner is already used by another agency" }, { status: 409 });
     throw e;
   }

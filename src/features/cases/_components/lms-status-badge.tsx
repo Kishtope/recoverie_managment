@@ -9,6 +9,6 @@ import type { LmsScheduleStatus } from "../types";
 export const LmsStatusBadge = ({ status }: { status: LmsScheduleStatus }) => {
   if (status === "PAID") return <Badge className="bg-success text-success-foreground">Paid</Badge>;
   if (status === "OVERDUE") return <Badge variant="destructive">Overdue</Badge>;
-  if (status === "DUE_TODAY") return <Badge>Due today</Badge>;
+  if (status === "DUE_TODAY") return <Badge>Due</Badge>;
   return <Badge variant="outline">Upcoming</Badge>;
 };

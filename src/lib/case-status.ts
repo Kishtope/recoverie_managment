@@ -95,3 +95,7 @@ export const countBrokenPromises = (dispositions: HistoryItem[], today: string, 
     if (d.outcome !== "PTP" || !d.ptpDate || d.ptpDate >= today) return n;
     return moneyFollows(dispositions, i, payments) ? n : n + 1;
   }, 0);
+
+// How many promises in a newest-first history were kept (money followed them), however long ago they were made.
+export const countKeptPromises = (dispositions: HistoryItem[], today: string, payments: { paidOn: string }[] = []) =>
+  dispositions.reduce((n, d, i) => (d.outcome === "PTP" && ptpStatusAt(dispositions, i, today, payments) === "KEPT" ? n + 1 : n), 0);

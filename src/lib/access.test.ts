@@ -25,17 +25,21 @@ test("agency owner sees only their agency; without an agency only themselves", (
 
 test("loan scope follows the ACTIVE allocation only", () => {
   expect(loanScopeWhere({ ...base, role: "ADMIN" })).toEqual({});
-  // Agent: only active allocations to themselves, so a case reassigned away (inactive) drops out.
-  expect(loanScopeWhere(base)).toEqual({ allocations: { some: { active: true, agentId: "u1" } } });
+  // Agent: only active allocations to themselves (so a case reassigned away drops out), plus cases where they are the backup agent.
+  expect(loanScopeWhere(base)).toEqual({ OR: [{ allocations: { some: { active: true, agentId: "u1" } } }, { secondaryAgentId: "u1" }] });
 });
 
 test("loan scope for agency owner and manager", () => {
-  expect(loanScopeWhere({ ...base, role: "AGENCY_OWNER", agencyId: "a1" })).toEqual({ allocations: { some: { active: true, agencyId: "a1" } } });
-  expect(loanScopeWhere({ ...base, role: "AGENCY_OWNER" })).toEqual({ allocations: { some: { active: true, agentId: "u1" } } });
+  expect(loanScopeWhere({ ...base, role: "AGENCY_OWNER", agencyId: "a1" })).toEqual({
+    OR: [{ allocations: { some: { active: true, agencyId: "a1" } } }, { secondaryAgent: { agencyId: "a1" } }],
+  });
+  expect(loanScopeWhere({ ...base, role: "AGENCY_OWNER" })).toEqual({ OR: [{ allocations: { some: { active: true, agentId: "u1" } } }, { secondaryAgentId: "u1" }] });
   expect(loanScopeWhere({ ...base, role: "MANAGER", access: [{ company: "AF", branch: "Balaghat" }] })).toEqual({
     OR: [
       { allocations: { some: { active: true, agentId: "u1" } } },
       { allocations: { some: { active: true, agent: { reportsToId: "u1" } } } },
+      { secondaryAgentId: "u1" },
+      { secondaryAgent: { reportsToId: "u1" } },
       { company: "AF", branch: "Balaghat" },
     ],
   });
@@ -46,4 +50,10 @@ test("call scope: agent sees only their own calls, admin all, manager their user
   expect(callScopeWhere({ ...base, role: "ADMIN" })).toEqual({});
   const manager = { ...base, role: "MANAGER" as const };
   expect(callScopeWhere(manager)).toEqual({ OR: [{ agent: userScopeWhere(manager) }, { loan: loanScopeWhere(manager) }] });
+});
+
+test("own-case scope lets the backup agent act; primary scope (dashboard) stays with the holder", async () => {
+  const { ownCaseWhere, primaryCaseWhere } = await import("./access");
+  expect(primaryCaseWhere("u1")).toEqual({ allocations: { some: { active: true, agentId: "u1" } } });
+  expect(ownCaseWhere("u1")).toEqual({ OR: [primaryCaseWhere("u1"), { secondaryAgentId: "u1" }] });
 });

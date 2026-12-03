@@ -52,3 +52,6 @@ docs/
 
 # local API response dumps (contain customer data)
 /tmp-data/
+
+# uploaded case documents (UPLOADS_DIR, see src/lib/storage.ts)
+/storage/

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { fromDbDate } from "@/lib/dates";
+import { isVoiceTab } from "@/lib/follow-up-where";
 import { buildLoanListWhere } from "@/lib/loans-list-where";
 import { maskMobile } from "@/lib/mask";
 import { prisma } from "@/lib/prisma";
@@ -21,6 +22,8 @@ export const GET = async (req: Request) => {
   const page = Math.max(1, Number.parseInt(sp.get("page") ?? "1", 10) || 1);
   const pageSize = Math.min(100, Math.max(1, Number.parseInt(sp.get("pageSize") ?? "10", 10) || 10));
 
+  // The Customer voice / Retailer voice tabs show the newest voice note first.
+  const voiceTab = isVoiceTab(sp.get("tab"));
   const where = buildLoanListWhere(auth.user, sp);
   // Loans the latest EMI report refreshed come first. Skipped while a sync is running: its half-saved rows must not look fresh yet.
   const syncing = recent ? false : !!(await prisma.emiSyncRun.findFirst({ where: { status: "RUNNING" }, select: { id: true } }));
@@ -42,13 +45,20 @@ export const GET = async (req: Request) => {
         nextFollowUpOn: true,
         fieldVisitFlag: true,
         escalatedAt: true,
+        lastVoiceSource: true,
+        lastVoiceNote: true,
+        lastVoiceAt: true,
+        product: { select: { id: true, code: true, name: true } },
+        secondaryAgent: { select: { id: true, name: true } },
         customer: { select: { name: true, mobilePrimary: true, mobileAlt: true, area: true, retailer: { select: { id: true, code: true, name: true } } } },
         allocations: { where: { active: true }, take: 1, select: { assignedOn: true, agent: { select: { id: true, name: true } } } },
         dispositions: { orderBy: { createdAt: "desc" }, take: 1, select: { ptpAmount: true } },
       },
       orderBy: recent
         ? [{ createdAt: "desc" }, { id: "asc" }]
-        : [
+        : voiceTab
+          ? [{ lastVoiceAt: "desc" }, { id: "asc" }]
+          : [
             ...(syncing ? [] : [{ lastSyncedAt: { sort: "desc" as const, nulls: "last" as const } }]),
             { nextFollowUpOn: { sort: "asc", nulls: "last" } },
             { dpd: "desc" },
@@ -82,7 +92,12 @@ export const GET = async (req: Request) => {
     lastPtpAmount: l.lastOutcome === "PTP" ? (l.dispositions[0]?.ptpAmount?.toNumber() ?? null) : null,
     fieldVisitFlag: l.fieldVisitFlag,
     escalated: l.escalatedAt !== null,
+    lastVoiceSource: l.lastVoiceSource,
+    lastVoiceNote: l.lastVoiceNote,
+    lastVoiceAt: l.lastVoiceAt?.toISOString() ?? null,
     retailer: isAdmin ? l.customer.retailer : null,
+    product: l.product,
+    secondaryAgent: l.secondaryAgent,
   }));
   return NextResponse.json({ items, total, page, pageSize });
 };

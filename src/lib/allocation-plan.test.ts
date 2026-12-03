@@ -41,3 +41,11 @@ test("with nobody to allocate to everything stays unassigned; the plan is repeat
   const loans = [loan("L1", 1), loan("L2", 2), loan("L3", 3)];
   expect(planAllocation(loans, [agent("a"), agent("b")], "EQUAL")).toEqual(planAllocation(loans, [agent("a"), agent("b")], "EQUAL"));
 });
+
+test("a person limited to DPD buckets only gets cases in them; a case nobody can take stays unassigned", () => {
+  const loans = [loan("low", 10), loan("mid", 45), loan("high", 120)];
+  const plan = planAllocation(loans, [{ ...agent("a"), buckets: ["90+"] }, { ...agent("b"), buckets: ["0-30"] }], "EQUAL");
+  expect(plan.assignments).toContainEqual({ loanId: "high", agentId: "a" });
+  expect(plan.assignments).toContainEqual({ loanId: "low", agentId: "b" });
+  expect(plan.unassigned).toEqual(["mid"]);
+});

@@ -7,6 +7,8 @@ export type CallDirection = "OUTBOUND" | "INBOUND";
 export type CallItem = {
   id: string;
   provider: "MOCK" | "SARV";
+  // The telephony provider's own call reference, for matching a call against the provider's records.
+  providerCallId: string | null;
   direction: CallDirection;
   status: CallStatus;
   startedAt: string;
@@ -46,5 +48,5 @@ export type CallListQuery = {
 // The agent's call that is waiting for an outcome (for the banner).
 export type PendingCall = { id: string; loanId: string; customerName: string; status: CallStatus; startedAt: string };
 
-export type StartCallInput = { loanId: string; numberSlot: "primary" | "alt" };
+export type StartCallInput = { loanId: string; numberSlot: "primary" | "alt" | `extra:${string}` };
 export type SimulateInput = { callId: string; result: "CONNECTED" | "MISSED" | "FAILED"; durationSec?: number };

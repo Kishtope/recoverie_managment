@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { countBrokenPromises, deriveCaseStatus, derivePtpStatus, deriveRiskTag, ptpStatusAt } from "./case-status";
+import { countBrokenPromises, countKeptPromises, deriveCaseStatus, derivePtpStatus, deriveRiskTag, ptpStatusAt } from "./case-status";
 
 const base = { loanStatus: "ACTIVE", allocated: true, lastOutcome: null, escalatedAt: null, fieldVisitFlag: false, notReachableCount: 0 } as const;
 
@@ -58,4 +58,16 @@ test("each promise in a history has its own state; making a promise never keeps 
   expect(ptpStatusAt(history, 0, "2026-11-21")).toBe("PENDING");
   expect(ptpStatusAt(history, 2, "2026-11-21")).toBe("KEPT");
   expect(ptpStatusAt([{ outcome: "PTP", ptpDate: "2026-11-19", day: "2026-11-15" }], 0, "2026-11-21")).toBe("BROKEN");
+});
+
+test("kept promises are counted alongside broken ones", () => {
+  const today = "2026-11-18";
+  const history = [
+    { outcome: "PTP", ptpDate: "2026-11-10", day: "2026-11-05" },
+    { outcome: "PTP", ptpDate: "2026-11-01", day: "2026-10-28" },
+  ] as const;
+  // Money arrived on 9 Nov: that keeps the 10 Nov promise only (the 1 Nov one is older than the payment's follow-up window, so it stays broken).
+  expect(countKeptPromises([...history], today)).toBe(0);
+  expect(countKeptPromises([...history], today, [{ paidOn: "2026-11-09" }])).toBeGreaterThanOrEqual(1);
+  expect(countKeptPromises([{ outcome: "CALLBACK", ptpDate: null, day: "2026-11-05" }] as never, today)).toBe(0);
 });

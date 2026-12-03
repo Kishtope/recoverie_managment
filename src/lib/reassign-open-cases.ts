@@ -9,6 +9,8 @@ import { prisma } from "@/lib/prisma";
 export const reassignOpenCases = async (userId: string, actedBy: string) => {
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { agencyId: true, reportsToId: true } });
   if (!user) return { moved: 0, stranded: 0 };
+  // A deactivated user can no longer be the backup agent on any case.
+  await prisma.loan.updateMany({ where: { secondaryAgentId: userId }, data: { secondaryAgentId: null } });
 
   const peerScope: Prisma.UserWhereInput[] = [];
   if (user.reportsToId) peerScope.push({ reportsToId: user.reportsToId });
@@ -40,6 +42,7 @@ export const reassignOpenCases = async (userId: string, actedBy: string) => {
       await tx.allocation.create({
         data: { loanId: a.loanId, activeLoanId: a.loanId, agentId: targetId, agencyId: byId.get(targetId)?.agencyId ?? null, assignedById: actedBy, assignedOn: now },
       });
+      await tx.loan.updateMany({ where: { id: a.loanId, secondaryAgentId: targetId }, data: { secondaryAgentId: null } });
       await notify(tx, [{ userId: targetId, type: "REASSIGNED", loanId: a.loanId, day }]);
     }
   });

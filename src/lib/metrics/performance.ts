@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { getSetting } from "@/lib/settings";
 import type { PerformanceRow } from "@/features/performance/types";
 import { callPerformance } from "./calls";
-import { classifyPtp } from "./ptp";
+import { classifyPtpPlan, ptpInstalmentsOf } from "./ptp";
 
 /**
  * Per-agent calling performance for a period: calls, connected, missed, average talk time, promises taken and kept, and the callback rate.
@@ -31,7 +31,7 @@ export const loadPerformance = async (user: CurrentUser, range: DayRange, agentI
     }),
     prisma.disposition.findMany({
       where: { agentId: { in: ids }, outcome: "PTP", createdAt: { gte: from, lt: to } },
-      select: { agentId: true, ptpDate: true, ptpAmount: true, createdAt: true, loan: { select: { payments: { where: { paidOn: { gte: new Date(`${range.from}T00:00:00.000Z`) } }, select: { amount: true, paidOn: true } } } } },
+      select: { agentId: true, ptpDate: true, ptpAmount: true, createdAt: true, ptpInstalments: { orderBy: { sortOrder: "asc" }, select: { dueOn: true, amount: true } }, loan: { select: { payments: { where: { paidOn: { gte: new Date(`${range.from}T00:00:00.000Z`) } }, select: { amount: true, paidOn: true } } } } },
     }),
     getSetting("ptp.graceDays"),
   ]);
@@ -43,12 +43,14 @@ export const loadPerformance = async (user: CurrentUser, range: DayRange, agentI
   return agents.map((a) => {
     const mine = ptpsByAgent.get(a.id) ?? [];
     const kept = mine.filter((p) => {
-      if (!p.ptpDate) return false;
-      const ptpDay = fromDbDate(p.ptpDate) as string;
-      const paid = p.loan.payments
-        .filter((x) => (fromDbDate(x.paidOn) as string) >= todayIst(p.createdAt) && (fromDbDate(x.paidOn) as string) <= addDays(ptpDay, graceDays))
-        .reduce((sum, x) => sum + x.amount.toNumber(), 0);
-      return classifyPtp({ ptpDate: ptpDay, ptpAmount: p.ptpAmount?.toNumber() ?? null, graceDays, today, paidInWindow: paid }) === "kept";
+      const instalments = ptpInstalmentsOf({
+        ptpDate: fromDbDate(p.ptpDate),
+        ptpAmount: p.ptpAmount?.toNumber() ?? null,
+        instalments: p.ptpInstalments.map((i) => ({ date: fromDbDate(i.dueOn) as string, amount: i.amount.toNumber() })),
+      });
+      if (!instalments.length) return false;
+      const payments = p.loan.payments.map((x) => ({ day: fromDbDate(x.paidOn) as string, amount: x.amount.toNumber() }));
+      return classifyPtpPlan({ instalments, graceDays, today, madeOn: todayIst(p.createdAt), payments }) === "kept";
     }).length;
     const perf = callPerformance(callsByAgent.get(a.id) ?? []);
     return { agentId: a.id, name: a.name, ...perf, ptpTaken: mine.length, ptpKept: kept };

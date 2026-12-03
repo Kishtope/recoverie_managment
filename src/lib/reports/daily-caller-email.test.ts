@@ -7,8 +7,8 @@ const { renderCallerReport } = await import("./daily-caller-email");
 
 const rows = buildScorecards(
   [
-    { agentId: "a", name: "Asha <script>", allocated: 10, due: 100000, collected: 40000, resolved: 2, calls: 300, connected: 90, missed: 0, failed: 0, inboundMissed: 0, callbackPct: null, ptpTaken: 4, ptpKept: 3, avgTalkSec: 90, targetAmount: 100000, targetResolved: null },
-    { agentId: "b", name: "Ravi", allocated: 10, due: 100000, collected: 10000, resolved: 0, calls: 10, connected: 1, missed: 0, failed: 0, inboundMissed: 0, callbackPct: null, ptpTaken: 0, ptpKept: 0, avgTalkSec: null, targetAmount: null, targetResolved: null },
+    { agentId: "a", name: "Asha <script>", allocated: 10, due: 100000, collected: 40000, resolved: 2, calls: 300, connected: 90, missed: 0, failed: 0, inboundMissed: 0, callbackPct: null, ptpTaken: 4, ptpKept: 3, avgTalkSec: 90, customerVoice: 0, retailerVoice: 0, targetAmount: 100000, targetResolved: null },
+    { agentId: "b", name: "Ravi", allocated: 10, due: 100000, collected: 10000, resolved: 0, calls: 10, connected: 1, missed: 0, failed: 0, inboundMissed: 0, callbackPct: null, ptpTaken: 0, ptpKept: 0, avgTalkSec: null, customerVoice: 0, retailerVoice: 0, targetAmount: null, targetResolved: null },
   ],
   { elapsedDays: 15, fraction: 0.5 },
 );

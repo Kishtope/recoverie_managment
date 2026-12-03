@@ -37,7 +37,7 @@ test("only an Admin may read or change settings (403)", async () => {
 
 test("with nothing saved GET returns the defaults", async () => {
   const body = await ((await GET()) as Response).json();
-  expect(body).toEqual({ "calling.window": { startHour: 9, endHour: 19 }, "followUp.notReachableTries": 3, "ptp.graceDays": 0, "dashboard.monthlyTargetPct": null });
+  expect(body).toEqual({ "calling.window": { startHour: 9, endHour: 19 }, "followUp.notReachableTries": 3, "ptp.graceDays": 0, "settlement.managerLimitPct": 20, "settlement.validityDays": 7, "settlement.dpdLimits": { "0-30": null, "31-60": null, "61-90": null, "90+": null }, "dashboard.monthlyTargetPct": null });
 });
 
 test("bad values are 400 and nothing is saved", async () => {
@@ -45,6 +45,7 @@ test("bad values are 400 and nothing is saved", async () => {
   expect((await put({ "followUp.notReachableTries": 0 })).status).toBe(400);
   expect((await put({ "ptp.graceDays": 31 })).status).toBe(400);
   expect((await put({ "dashboard.monthlyTargetPct": 101 })).status).toBe(400);
+  expect((await put({ "settlement.dpdLimits": { "0-30": 120, "31-60": null, "61-90": null, "90+": null } })).status).toBe(400); // over 100%
   expect((await put({})).status).toBe(400);
   expect(stored.size).toBe(0);
 });

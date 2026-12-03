@@ -25,6 +25,8 @@ export type ScorecardInput = {
   ptpTaken: number;
   ptpKept: number;
   avgTalkSec: number | null;
+  customerVoice: number; // outcomes in the month where the caller noted what the customer said
+  retailerVoice: number; // outcomes in the month where the caller noted what the retailer said
   targetAmount: number | null;
   targetResolved: number | null;
 };
@@ -37,6 +39,19 @@ export type ScorecardRow = ScorecardInput & {
   achievementPct: number | null; // collected / target amount (null without a target)
   resolvedAchievementPct: number | null;
   alerts: ScorecardAlert[];
+};
+
+// Folds grouped disposition counts (one row per caller and voice source) into each caller's customer / retailer voice totals.
+export const voiceCountsByAgent = (groups: { agentId: string; voiceSource: "CUSTOMER" | "RETAILER" | null; count: number }[]) => {
+  const out = new Map<string, { customerVoice: number; retailerVoice: number }>();
+  for (const g of groups) {
+    if (!g.voiceSource) continue;
+    const row = out.get(g.agentId) ?? { customerVoice: 0, retailerVoice: 0 };
+    if (g.voiceSource === "CUSTOMER") row.customerVoice += g.count;
+    else row.retailerVoice += g.count;
+    out.set(g.agentId, row);
+  }
+  return out;
 };
 
 // Percentage to one decimal, or null when the denominator is 0 / missing.

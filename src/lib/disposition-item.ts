@@ -7,6 +7,7 @@ import { fromDbDate } from "@/lib/dates";
 export const dispositionInclude = {
   agent: { select: { id: true, name: true } },
   responses: { orderBy: { sortOrder: "asc" } },
+  ptpInstalments: { orderBy: { sortOrder: "asc" } },
 } satisfies Prisma.DispositionInclude;
 
 type DispositionRow = Prisma.DispositionGetPayload<{ include: typeof dispositionInclude }>;
@@ -19,6 +20,10 @@ export const toDispositionItem = (d: DispositionRow, ptpStatus: PtpStatus | null
   outcomeDetail: d.outcomeDetail ?? null,
   ptpDate: fromDbDate(d.ptpDate),
   ptpAmount: d.ptpAmount?.toNumber() ?? null,
+  // Dated instalments of the promise (empty for a promise saved before instalments existed: the date and amount above stand alone).
+  ptpInstalments: (d.ptpInstalments ?? []).map((i) => ({ date: fromDbDate(i.dueOn) as string, amount: i.amount.toNumber() })),
+  voiceSource: d.voiceSource ?? null,
+  voiceNote: d.voiceNote ?? null,
   ptpStatus,
   paidAmount: d.paidAmount?.toNumber() ?? null,
   paymentDate: fromDbDate(d.paymentDate),

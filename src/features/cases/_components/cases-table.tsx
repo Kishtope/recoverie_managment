@@ -61,10 +61,16 @@ export const getCasesColumns = ({ showAgent, showRetailer = false }: { showAgent
       </div>
     ),
   },
+  { key: "product", header: "Product", cell: (l) => (l.product ? <Badge variant="outline">{l.product.code}</Badge> : "-") },
   { key: "followUp", header: "Next follow-up", cell: (l) => <FollowUpBadge day={l.nextFollowUpOn} /> },
   ...(showAgent
     ? [
-        { key: "agent", header: "Agent", cell: (l: LoanListItem) => (l.agent ? l.agent.name : <Badge variant="outline">Unassigned</Badge>) },
+        { key: "agent", header: "Agent", cell: (l: LoanListItem) => (l.agent ? (
+          <div className="flex flex-col">
+            <span>{l.agent.name}</span>
+            {l.secondaryAgent && <span className="text-xs text-muted-foreground">Backup: {l.secondaryAgent.name}</span>}
+          </div>
+        ) : <Badge variant="outline">Unassigned</Badge>) },
         { key: "assignedOn", header: "Assigned on", cell: (l: LoanListItem) => (l.assignedOn ? format(new Date(l.assignedOn), "dd MMM yyyy") : "-") },
       ]
     : []),

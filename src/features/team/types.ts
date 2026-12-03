@@ -11,6 +11,7 @@ export type TeamUser = {
   agency: { id: string; name: string } | null;
   reportsTo: { id: string; name: string } | null;
   access: { company: string; branch: string }[];
+  dpdBuckets: string[] | null; // DPD buckets the user is given cases from; null / empty = every bucket
   lastLoginAt: string | null;
 };
 

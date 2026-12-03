@@ -37,3 +37,19 @@ test("update: nothing to change is an error, null clears, status must be known",
   expect(updateAgencySchema.safeParse({ status: "PAUSED" }).success).toBe(false);
   expect(updateAgencySchema.safeParse({ status: "INACTIVE" }).success).toBe(true);
 });
+
+test("a new owner needs a name, a valid email and an 8+ character password; mobile is optional", () => {
+  const owner = { name: "Ravi Kumar", email: "RAVI@Example.com", mobile: "", password: "secret-123" };
+  const parsed = createAgencySchema.safeParse({ name: "Ajay", newOwner: owner });
+  expect(parsed.success).toBe(true);
+  if (parsed.success) expect(parsed.data.newOwner).toMatchObject({ email: "ravi@example.com", mobile: null });
+  expect(createAgencySchema.safeParse({ name: "Ajay", newOwner: { ...owner, password: "short" } }).success).toBe(false);
+  expect(createAgencySchema.safeParse({ name: "Ajay", newOwner: { ...owner, email: "nope" } }).success).toBe(false);
+  expect(createAgencySchema.safeParse({ name: "Ajay", newOwner: { ...owner, mobile: "123" } }).success).toBe(false);
+});
+
+test("an existing owner and a new owner together are rejected", () => {
+  const owner = { name: "Ravi Kumar", email: "ravi@example.com", mobile: "", password: "secret-123" };
+  expect(createAgencySchema.safeParse({ name: "Ajay", ownerUserId: "u1", newOwner: owner }).success).toBe(false);
+  expect(createAgencySchema.safeParse({ name: "Ajay", ownerUserId: "u1" }).success).toBe(true);
+});

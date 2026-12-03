@@ -20,6 +20,7 @@ export type DataTableColumn<T> = {
  * @param onRowClick Makes rows clickable (mouse only; put a real link in a cell for keyboard users).
  * @param selection Adds a checkbox column: the selected row keys and a setter. The header checkbox selects / clears the rows on this page.
  * @param startIndex Number of rows before this page ((page - 1) * pageSize), so the S.No column keeps counting across pages. Defaults to 0.
+ * @param dense Tighter rows and headers for tables that sit inside a crowded screen (smaller cell padding).
  * @param showIndex Shows the S.No column (default). Pass false for a table where numbering makes no sense.
  */
 export const DataTable = <T,>({
@@ -30,6 +31,7 @@ export const DataTable = <T,>({
   selection,
   startIndex = 0,
   showIndex = true,
+  dense,
   className,
 }: {
   columns: DataTableColumn<T>[];
@@ -39,6 +41,7 @@ export const DataTable = <T,>({
   selection?: { selected: Set<string>; onChange: (next: Set<string>) => void };
   startIndex?: number;
   showIndex?: boolean;
+  dense?: boolean;
   className?: string;
 }) => {
   const keys = rows.map(getRowKey);
@@ -53,7 +56,7 @@ export const DataTable = <T,>({
   };
   return (
   // The Table primitive wraps itself in an overflow-x-auto div; switching that off lets this ScrollArea own the scrolling (one styled scrollbar, no native one).
-  <ScrollArea className={cn("w-full min-w-0 rounded-[18px] border border-border bg-card [&_[data-slot=table-container]]:overflow-visible", className)}>
+  <ScrollArea className={cn("w-full min-w-0 rounded-[18px] border border-border bg-card [&_[data-slot=table-container]]:overflow-visible", dense && "[&_td]:px-2.5 [&_td]:py-1 [&_th]:h-8 [&_th]:px-2.5 [&_th]:text-xs", className)}>
     <Table>
       <TableHeader className="bg-muted/40">
         <TableRow className="hover:bg-transparent">

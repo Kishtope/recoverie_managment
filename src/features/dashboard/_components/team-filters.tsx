@@ -8,7 +8,7 @@ import { useMe } from "@/features/auth/hooks/use-me";
 import { useScopeAgents } from "@/features/team/hooks/use-scope-agents";
 import { useTeamOptions } from "@/features/team/hooks/use-team-options";
 import { BRANCHES, COMPANIES, isWorkerRole } from "@/lib/constants";
-import { DPD_BUCKETS, DPD_BUCKET_LABELS, type DpdBucket } from "@/lib/dpd-bucket";
+import { DPD_BUCKET_CHOICES, DPD_BUCKET_LABELS, type DpdBucket } from "@/lib/dpd-bucket";
 import { fyMonths, recentFys } from "@/lib/fy";
 import type { useTeamParams } from "../hooks/use-team-params";
 
@@ -37,7 +37,7 @@ export const TeamFilters = ({ params, actions }: { params: ReturnType<typeof use
   const branchOptions = useMemo(() => withAll("All branches", BRANCHES.map((b) => ({ value: b, label: b }))), []);
   const agencyOptions = useMemo(() => withAll("All agencies", (options?.agencies ?? []).map((a) => ({ value: a.id, label: a.name }))), [options]);
   const agentOptions = useMemo(() => withAll("All agents", (agents ?? []).map((a) => ({ value: a.id, label: a.name }))), [agents]);
-  const bucketOptions = useMemo(() => withAll("Any DPD", DPD_BUCKETS.map((b) => ({ value: b, label: `DPD ${DPD_BUCKET_LABELS[b as DpdBucket]}` }))), []);
+  const bucketOptions = useMemo(() => withAll("Any DPD", DPD_BUCKET_CHOICES.map((b) => ({ value: b, label: `DPD ${DPD_BUCKET_LABELS[b as DpdBucket]}` }))), []);
 
   // The filters inside the sheet, in the order they are shown; agency is for Admins only.
   const fields: FilterField[] = [

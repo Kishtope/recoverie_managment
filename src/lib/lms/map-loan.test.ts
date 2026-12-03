@@ -39,7 +39,7 @@ const raw = {
   TotalLoanOverdueAmount: 22080,
   LoanTotalDue: 22080,
   DisbursementDetails: [{ DisbursementDate: "2026-10-20T00:00:00", DisbursementAmount: 22856, Ledger: "CDL-Bank A/c ICICI-16" }],
-  VASs: [{ Name: "Processing Fee", Amount: 450, ReceivedAmount: 450, VASDue: 0 }],
+  VASs: [{ Name: "Processing Fee", Amount: 450, ReceivedAmount: 450, VASDue: 0, StartDate: "2026-10-20T00:00:00", DueDate: "2026-10-20T00:00:00" }],
   RepaymentSchedules: [
     { InstallmentNo: 1, DueDate: "2026-11-21T00:00:00", strDueDate: "2026-11-21", DueAmount: 3680, Principal: 3082, Interest: 598, PaidAmount: "3680.00", PaymentDate: "20-11-2026", PaymentStatus: "Paid", PendingAmount: 0 },
     unpaid(2, "2026-12-21", 3161, 519),
@@ -69,7 +69,7 @@ test("normalises the LMS formats: string amounts, dd-MM-yyyy dates, ISO dates", 
   expect(s.nextEmiDueDate).toBe("2026-12-21");
   expect(s.disbursedAmount).toBe(22856);
   expect(s.disbursedOn).toBe("2026-10-20");
-  expect(s.charges).toEqual([{ name: "Processing Fee", amount: 450, received: 450, due: 0 }]);
+  expect(s.charges).toEqual([{ name: "Processing Fee", amount: 450, received: 450, due: 0, accruedOn: "2026-10-20" }]);
 });
 
 test("never reports the LMS total-overdue field (every remaining EMI) as what is due", () => {
@@ -97,4 +97,13 @@ test("missing lists and the 0001-01-01 date do not break the mapper", () => {
   expect(s.startDate).toBeNull();
   expect(s.disbursedAmount).toBeNull();
   expect(s.charges).toEqual([]);
+});
+
+test("a bounce charge keeps the date the LMS applied it (VASs[].StartDate, else DueDate)", () => {
+  const s = toLmsStatement(
+    { ...raw, VASs: [{ Name: "Bouncing Charge", Amount: 590, ReceivedAmount: 0, VASDue: 590, StartDate: "2026-09-21T00:00:00", DueDate: "2026-09-21T00:00:00" }, { Name: "Bouncing Charge", Amount: 590, ReceivedAmount: 0, VASDue: 590, DueDate: "2026-10-21T00:00:00" }] },
+    "2026-12-02",
+  );
+  expect(s.charges.map((c) => c.accruedOn)).toEqual(["2026-09-21", "2026-10-21"]);
+  expect(s.charges[0]).toMatchObject({ amount: 590, due: 590 });
 });

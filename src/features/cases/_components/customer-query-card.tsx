@@ -55,8 +55,9 @@ const QuestionRow = ({ index, question, answer, onChange, disabled }: { index: n
  * @param answers Answers typed so far, by question id (owned by the case page).
  * @param onChange Called with a question id and the changed part of its answer.
  * @param disabled Locks the boxes while the outcome is being saved.
+ * @param flat Drop the card chrome when it already sits inside a panel.
  */
-export const CustomerQueryCard = ({ answers, onChange, disabled }: { answers: Answers; onChange: (questionId: string, patch: Partial<Answer>) => void; disabled?: boolean }) => {
+export const CustomerQueryCard = ({ answers, onChange, disabled, flat }: { answers: Answers; onChange: (questionId: string, patch: Partial<Answer>) => void; disabled?: boolean; flat?: boolean }) => {
   const { data: questions, isPending, isError, error } = useGetActiveQuestions();
 
   let body;
@@ -100,7 +101,7 @@ export const CustomerQueryCard = ({ answers, onChange, disabled }: { answers: An
   }
 
   return (
-    <Card>
+    <Card className={flat ? "gap-3 bg-transparent py-0 ring-0 [--card-spacing:0px]" : undefined}>
       <CardHeader>
         <CardTitle>Customer query &amp; response</CardTitle>
         <CardDescription>Ask the customer these questions and write down what they say. Questions you skip are not saved.</CardDescription>

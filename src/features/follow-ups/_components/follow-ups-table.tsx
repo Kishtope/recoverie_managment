@@ -82,6 +82,18 @@ const remarkColumn: DataTableColumn<LoanListItem> = {
   ),
 };
 
+// The retailer holding the customer (code under the name); only Admins receive this data, so the table adds the column only when rows carry it.
+const retailerColumn: DataTableColumn<LoanListItem> = {
+  key: "retailer",
+  header: "Retailer",
+  cell: (l) => (
+    <div className="min-w-0">
+      <div className="truncate font-medium">{l.retailer?.name ?? "-"}</div>
+      <div className="truncate text-xs text-muted-foreground">{l.retailer?.code ?? ""}</div>
+    </div>
+  ),
+};
+
 // One button that opens the case, where the agent calls and records the outcome.
 const actionColumn: DataTableColumn<LoanListItem> = {
   key: "actions",
@@ -96,7 +108,9 @@ const actionColumn: DataTableColumn<LoanListItem> = {
 };
 
 // Columns of the Follow-ups table for one tab. New / Today / Post share the same shape; Closed shows status instead of dues, due date and remark.
-export const getFollowUpColumns = (tab: FollowUpTabValue): DataTableColumn<LoanListItem>[] =>
+// `showRetailer` adds the Retailer column right after the customer (the Retailers list).
+export const getFollowUpColumns = (tab: FollowUpTabValue, showRetailer = false): DataTableColumn<LoanListItem>[] => {
+  const columns: DataTableColumn<LoanListItem>[] =
   tab === "closed"
     ? [
         customerColumn,
@@ -118,3 +132,5 @@ export const getFollowUpColumns = (tab: FollowUpTabValue): DataTableColumn<LoanL
         financedByColumn,
         actionColumn,
       ];
+  return showRetailer ? [columns[0], retailerColumn, ...columns.slice(1)] : columns;
+};

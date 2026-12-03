@@ -1,13 +1,14 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { addDays, toDbDate } from "@/lib/dates";
 
-export const FOLLOW_UP_TABS = ["new", "today", "post", "closed"] as const;
+// "part-payment" lists part-payment plans from its own API (no loans filter). The voice tabs left the page (it splits by party now) but the API still accepts "customer-voice" / "retailer-voice".
+export const FOLLOW_UP_TABS = ["new", "today", "post", "closed", "part-payment"] as const;
 export type FollowUpTab = (typeof FOLLOW_UP_TABS)[number];
 
-// Prisma `where` for the four tabs of the agent's Follow-ups page, relative to `today` ("yyyy-MM-dd"):
+// Prisma `where` for the tabs of the agent's Follow-ups page, relative to `today` ("yyyy-MM-dd"):
 // new = active cases nobody has contacted yet; today = active, contacted, and due today or earlier (still to be called);
-// post = active, already called, next follow-up still ahead (or none); closed = closed loans.
-// Unknown values add no condition.
+// post = active, already called, next follow-up still ahead (or none); closed = closed loans; customer-voice / retailer-voice = active cases
+// whose latest voice note came from the customer / the retailer. Unknown values (and part-payment, which has its own API) add no condition.
 export const followUpTabWhere = (tab: string | null | undefined, today: string): Prisma.LoanWhereInput => {
   const t = toDbDate(today);
   switch (tab) {
@@ -19,10 +20,22 @@ export const followUpTabWhere = (tab: string | null | undefined, today: string):
       return { status: "ACTIVE", lastContactedAt: { not: null }, OR: [{ nextFollowUpOn: null }, { nextFollowUpOn: { gt: t } }] };
     case "closed":
       return { status: "CLOSED" };
+    case "customer-voice":
+      return { status: "ACTIVE", lastVoiceSource: "CUSTOMER" };
+    case "retailer-voice":
+      return { status: "ACTIVE", lastVoiceSource: "RETAILER" };
     default:
       return {};
   }
 };
+
+// Prisma `where` for the Follow-ups party split: "customer" = our own (caller) customers with no retailer, "retailer" = customers held by a retailer.
+// Anything else adds no condition. Shared by the loans list and the part-payment plans list so both tabs split the same way.
+export const partyWhere = (party: string | null | undefined): Prisma.LoanWhereInput =>
+  party === "customer" ? { customer: { retailerId: null } } : party === "retailer" ? { customer: { retailerId: { not: null } } } : {};
+
+// True for the two voice tabs, which list the newest voice note first instead of the follow-up order.
+export const isVoiceTab = (tab: string | null | undefined) => tab === "customer-voice" || tab === "retailer-voice";
 
 // Prisma `where` for the Cases page tabs, relative to `today` (IST, "yyyy-MM-dd"). A case moves between tabs by its follow-up date alone:
 // today = open, follow-up due today or earlier (not yet actioned); followup = open, follow-up date after today; closed = closed loans.

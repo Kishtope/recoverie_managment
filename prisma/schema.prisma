@@ -41,12 +41,15 @@ model User {
   reportsTo    User?              @relation("ReportsTo", fields: [reportsToId], references: [id])
   reports      User[]             @relation("ReportsTo")
   lastLoginAt  DateTime?
+  dpdBuckets   Json? // DPD buckets this user is given cases from (see DPD_BUCKETS); null or empty = every bucket
   access       UserAccess[]
   ownedAgency  Agency?            @relation("AgencyOwner")
   allocations  Allocation[]       @relation("AgentAllocations")
   dispositions Disposition[]      @relation("AgentDispositions")
   questions    CustomerQuestion[] @relation("QuestionCreator")
   calls        Call[]             @relation("AgentCalls")
+  backupLoans  Loan[]             @relation("SecondaryAgentLoans")
+  partPayments PartPayment[]      @relation("PartPaymentCreator")
   createdAt    DateTime           @default(now())
   updatedAt    DateTime           @updatedAt
 }
@@ -211,6 +214,7 @@ model Customer {
   name               String
   mobilePrimary      String?
   mobileAlt          String?
+  email              String? // from the customer file (EmailID1); shown on the case page
   doNotCall          Boolean         @default(false) // customer asked not to be called; calls are blocked until an Admin / Manager clears it
   references         Json? // [{ name, relation, mobile }]
   address            String?         @db.Text
@@ -256,6 +260,13 @@ model Loan {
   agreementNo          String            @unique
   customerId           String
   customer             Customer          @relation(fields: [customerId], references: [id])
+  productId            String?
+  product              Product?          @relation(fields: [productId], references: [id])
+  secondaryAgentId     String? // backup caller who can also work the case; the primary agent is the active Allocation
+  secondaryAgent       User?             @relation("SecondaryAgentLoans", fields: [secondaryAgentId], references: [id])
+  rateCorrectedAt      DateTime? // set by an Admin rate correction; syncs and imports then leave roi and emiAmount alone
+  corrections          LoanCorrection[]
+  documents            LoanDocument[]
   company              Company? // null for loans that came only from the EMI Due Report (it carries no company)
   branch               String? // validated against BRANCHES on import; null for loans that came only from the EMI Due Report
   financeId            Int?              @unique // the LMS finance id from the EMI Due Report
@@ -302,8 +313,19 @@ model Loan {
   dispositions      Disposition[]
   calls             Call[]
   payments          Payment[]
+  partPayments      PartPayment[]
+  settlements       Settlement[]
+  messageLogs       MessageLog[]
+
+  // Latest retailer / customer voice noted on a call outcome; kept in step with Disposition in one transaction so the Follow-ups voice tabs need no subquery.
+  lastVoiceSource VoiceSource?
+  lastVoiceNote   String?      @db.VarChar(500)
+  lastVoiceAt     DateTime?
 
   @@index([company, branch])
+  @@index([productId])
+  @@index([secondaryAgentId])
+  @@index([status, lastVoiceSource, lastVoiceAt])
   @@index([nextFollowUpOn])
 }
 
@@ -436,6 +458,9 @@ model Disposition {
   remainingAmount Decimal?              @db.Decimal(12, 2) // PART_PAID: overdue amount still unpaid when this was saved
   callbackTime    String?               @db.VarChar(5) // CALLBACK: "HH:mm" the customer asked to be called at (the date is nextFollowUpOn)
   reason          String?               @db.VarChar(500) // CALLBACK reason, refusal reason or dispute description
+  voiceSource     VoiceSource? // who the voice note below is from; both are set together or both are null
+  voiceNote       String?               @db.VarChar(500) // what the customer / retailer said on the call
+  ptpInstalments  PtpInstalment[] // PTP: the dates and amounts promised; ptpDate / ptpAmount keep the earliest date and the total
   category        String?               @db.VarChar(40) // DISPUTE category
   responses       InteractionResponse[]
   createdAt       DateTime              @default(now())
@@ -567,6 +592,10 @@ enum NotificationType {
   PTP_DUE
   ESCALATION
   REASSIGNED
+  SETTLEMENT_APPROVED
+  SETTLEMENT_REJECTED
+  SETTLEMENT_EXPIRING // an approved offer's deadline is two days away
+  SETTLEMENT_COMPLETED
 }
 
 // An in-app message for one user about one loan; deduped so the morning job can run twice safely.
@@ -634,4 +663,206 @@ model Retailer {
   updatedAt   DateTime       @updatedAt
 
   @@index([status])
+}
+
+enum PartPaymentStatus {
+  ACTIVE // the customer still owes part of the agreed amount
+  COMPLETED // payments since the start covered the agreed amount
+  CANCELLED // withdrawn by the caller or a supervisor
+}
+
+// A part-payment commitment: the customer agreed to pay `agreedAmount` towards the overdue in total, in more than one go, with no waiver.
+// What has been paid is never stored here: it is the sum of the loan's Payment rows dated on or after `startedOn`, so imported payments move the balance too.
+model PartPayment {
+  id            String            @id @default(cuid())
+  loanId        String
+  loan          Loan              @relation(fields: [loanId], references: [id])
+  createdById   String
+  createdBy     User              @relation("PartPaymentCreator", fields: [createdById], references: [id])
+  agreedAmount  Decimal           @db.Decimal(12, 2)
+  startedOn     DateTime          @db.Date
+  nextPaymentOn DateTime          @db.Date
+  remarks       String?           @db.VarChar(500)
+  status        PartPaymentStatus @default(ACTIVE)
+  closedAt      DateTime? // when it was completed or cancelled
+  createdAt     DateTime          @default(now())
+
+  @@index([loanId, status])
+  @@index([status, nextPaymentOn])
+}
+
+// Who a call's voice note is from.
+enum VoiceSource {
+  CUSTOMER
+  RETAILER
+}
+
+// One promised payment inside a PTP: the customer (or retailer) said they would pay `amount` on `dueOn`.
+model PtpInstalment {
+  id            String      @id @default(cuid())
+  dispositionId String
+  disposition   Disposition @relation(fields: [dispositionId], references: [id], onDelete: Cascade)
+  dueOn         DateTime    @db.Date
+  amount        Decimal     @db.Decimal(12, 2)
+  sortOrder     Int         @default(0)
+
+  @@index([dispositionId])
+  @@index([dueOn])
+}
+
+// An Admin-written message the caller can send to a customer on WhatsApp. `{name}`, `{amount}`, `{agreementNo}`, `{dueDate}` and `{ptpDate}` are filled in when it is sent.
+model MessageTemplate {
+  id          String       @id @default(cuid())
+  name        String       @unique @db.VarChar(80)
+  body        String       @db.VarChar(1000)
+  description String?      @db.VarChar(300)
+  tags        Json? // string[] of category tags, e.g. ["PTP", "Reminder"]
+  adminOnly   Boolean      @default(false) // hidden from callers; only usable in a Broadcast
+  active      Boolean      @default(true)
+  createdById String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  logs        MessageLog[]
+  broadcasts  Broadcast[]
+}
+
+// A message a caller sent to a customer; the text is the filled-in message, kept as it was sent.
+model MessageLog {
+  id         String           @id @default(cuid())
+  loanId     String
+  loan       Loan             @relation(fields: [loanId], references: [id])
+  templateId String?
+  template   MessageTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  agentId    String
+  channel    String           @default("WHATSAPP")
+  text       String           @db.VarChar(1500)
+  createdAt  DateTime         @default(now())
+
+  @@index([loanId, createdAt])
+  @@index([agentId, createdAt])
+}
+
+enum SettlementStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED // approved but the customer did not pay by validTill (set by the morning job)
+  COMPLETED // approved and paid in full (set automatically from payments)
+}
+
+// A one-time settlement offer on a loan: the customer pays `requestedAmount` and the rest of the overdue (`waiverAmount`) is waived.
+// An agent asks; a Manager approves up to the Admin's limit (settlement.managerLimitPct), above that only an Admin can.
+model Settlement {
+  id              String           @id @default(cuid())
+  loanId          String
+  loan            Loan             @relation(fields: [loanId], references: [id])
+  requestedById   String
+  requestedAmount Decimal          @db.Decimal(12, 2)
+  waiverAmount    Decimal          @db.Decimal(12, 2) // overdue at request time minus requestedAmount
+  remarks         String?          @db.Text
+  status          SettlementStatus @default(PENDING)
+  decidedById     String?
+  decidedAt       DateTime?
+  decisionNote    String?          @db.Text
+  recoveredAmount Decimal?         @db.Decimal(12, 2) // what the customer actually paid inside the window; set with completedAt
+  completedAt     DateTime?        @db.Date // the day the customer's payments covered the offer (set automatically from payments)
+  validTill       DateTime?        @db.Date // last day the customer may pay; set on approval
+  createdAt       DateTime         @default(now())
+
+  @@index([loanId, status])
+  @@index([status, createdAt])
+  @@index([status, validTill])
+}
+
+// A loan product type managed by an Admin (PPL, DPL, NPL...), with a manual product value.
+model Product {
+  id        String   @id @default(cuid())
+  code      String   @unique @db.VarChar(10)
+  name      String   @db.VarChar(80)
+  value     Decimal? @db.Decimal(12, 2)
+  active    Boolean  @default(true)
+  loans     Loan[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// One Admin correction of a loan ROI or EMI, kept as history behind the Settings section.
+model LoanCorrection {
+  id        String   @id @default(cuid())
+  loanId    String
+  loan      Loan     @relation(fields: [loanId], references: [id])
+  field     String   @db.VarChar(20) // "roi" or "emiAmount"
+  fromValue Decimal? @db.Decimal(12, 2)
+  toValue   Decimal  @db.Decimal(12, 2)
+  reason    String   @db.VarChar(300)
+  byId      String
+  createdAt DateTime @default(now())
+
+  @@index([loanId, createdAt])
+  @@index([createdAt])
+}
+
+// A file attached to a case; the bytes live on disk under UPLOADS_DIR at storageKey.
+model LoanDocument {
+  id           String   @id @default(cuid())
+  loanId       String
+  loan         Loan     @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  fileName     String   @db.VarChar(200)
+  mimeType     String   @db.VarChar(100)
+  size         Int
+  storageKey   String   @db.VarChar(200)
+  uploadedById String
+  createdAt    DateTime @default(now())
+
+  @@index([loanId, createdAt])
+}
+
+enum BroadcastStatus {
+  DRAFT
+  SENDING
+  DONE
+  FAILED
+}
+
+enum BroadcastRecipientStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+// A bulk WhatsApp / SMS message to a customer audience, sent through the messaging provider.
+model Broadcast {
+  id          String               @id @default(cuid())
+  name        String               @db.VarChar(80)
+  templateId  String?
+  template    MessageTemplate?     @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  body        String               @db.VarChar(1000)
+  channel     String               @default("WHATSAPP") @db.VarChar(10) // WHATSAPP or SMS
+  status      BroadcastStatus      @default(DRAFT)
+  filters     Json? // the Cases filters used to pick the audience
+  total       Int                  @default(0)
+  sent        Int                  @default(0)
+  failed      Int                  @default(0)
+  createdById String
+  createdAt   DateTime             @default(now())
+  sentAt      DateTime?
+  recipients  BroadcastRecipient[]
+
+  @@index([createdAt])
+}
+
+model BroadcastRecipient {
+  id           String                   @id @default(cuid())
+  broadcastId  String
+  broadcast    Broadcast                @relation(fields: [broadcastId], references: [id], onDelete: Cascade)
+  loanId       String?
+  customerName String?                  @db.VarChar(120)
+  mobile       String                   @db.VarChar(15)
+  text         String                   @db.VarChar(1500)
+  status       BroadcastRecipientStatus @default(PENDING)
+  error        String?                  @db.VarChar(200)
+  sentAt       DateTime?
+
+  @@index([broadcastId, status])
 }

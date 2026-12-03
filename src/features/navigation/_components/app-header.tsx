@@ -33,6 +33,7 @@ type Crumb = { label: string; href?: string };
 const getCrumbs = (pathname: string, isAgent: boolean): Crumb[] => {
   let [section, id] = pathname.split("/").filter(Boolean);
   if (!section) return [{ label: "Dashboard" }];
+  if (section === "account" && id === "password") return [{ label: "Dashboard", href: "/" }, { label: "Change password" }];
 
   // Workers have no Cases page (their list is Follow-ups), so case details sit under it.
   if (section === "cases" && isAgent) section = "follow-ups";

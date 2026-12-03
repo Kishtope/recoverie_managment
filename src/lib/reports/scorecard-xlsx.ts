@@ -23,6 +23,8 @@ export const buildScorecardXlsx = async (month: string, rows: ScorecardRow[]) =>
     { header: "Avg talk time", key: "avgTalk", width: 14 },
     { header: "PTP taken", key: "ptpTaken", width: 11 },
     { header: "PTP kept %", key: "ptpKeptPct", width: 12 },
+    { header: "Customer voice", key: "customerVoice", width: 15 },
+    { header: "Retailer voice", key: "retailerVoice", width: 15 },
     { header: "Alerts", key: "alerts", width: 24 },
   ];
   sheet.getRow(1).font = { bold: true };

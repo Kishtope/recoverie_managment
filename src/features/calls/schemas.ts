@@ -3,7 +3,8 @@ import { z } from "zod";
 // Body of POST /api/calls/start: which case, and which of the customer's numbers (the number itself never leaves the server).
 export const startCallSchema = z.object({
   loanId: z.string().min(1, "Choose a case"),
-  numberSlot: z.enum(["primary", "alt"], { error: "Choose a number" }),
+  // "primary" / "alt", or "extra:<id>" for an extra number saved on the customer.
+  numberSlot: z.union([z.enum(["primary", "alt"]), z.string().regex(/^extra:[\w-]+$/)], { error: "Choose a number" }),
 });
 
 // Body of the dev "Simulate" route: how the test call ended.

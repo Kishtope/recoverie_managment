@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { buildScorecards, monthDays, monthProgress, pctOf, scorecardAlerts, type ScorecardInput } from "./scorecard";
+import { buildScorecards, monthDays, monthProgress, pctOf, scorecardAlerts, voiceCountsByAgent, type ScorecardInput } from "./scorecard";
 
 const input = (over: Partial<ScorecardInput> & { agentId: string }): ScorecardInput => ({
-  name: over.agentId, allocated: 10, due: 100000, collected: 0, resolved: 0, calls: 0, connected: 0, missed: 0, failed: 0, inboundMissed: 0, callbackPct: null, ptpTaken: 0, ptpKept: 0, avgTalkSec: null, targetAmount: null, targetResolved: null, ...over,
+  name: over.agentId, allocated: 10, due: 100000, collected: 0, resolved: 0, calls: 0, connected: 0, missed: 0, failed: 0, inboundMissed: 0, callbackPct: null, ptpTaken: 0, ptpKept: 0, avgTalkSec: null, customerVoice: 0, retailerVoice: 0, targetAmount: null, targetResolved: null, ...over,
 });
 
 test("month progress: part way through, complete, not started", () => {
@@ -38,4 +38,21 @@ test("alerts: well behind the pace to target, and too few calls per day", () => 
   expect(scorecardAlerts({ achievementPct: null, calls: 100 }, halfway)).toEqual(["LOW_CALLS"]); // 6.7 calls a day
   expect(scorecardAlerts({ achievementPct: 0, calls: 0 }, { elapsedDays: 2, fraction: 0.07 })).toEqual([]); // too early in the month to judge
   expect(scorecardAlerts({ achievementPct: 0, calls: 0 }, { elapsedDays: 0, fraction: 0 })).toEqual([]); // month not started
+});
+
+test("voice counts are folded per caller and source; rows without a source are ignored", () => {
+  const counts = voiceCountsByAgent([
+    { agentId: "a", voiceSource: "CUSTOMER", count: 3 },
+    { agentId: "a", voiceSource: "RETAILER", count: 2 },
+    { agentId: "b", voiceSource: "RETAILER", count: 1 },
+    { agentId: "b", voiceSource: null, count: 9 },
+  ]);
+  expect(counts.get("a")).toEqual({ customerVoice: 3, retailerVoice: 2 });
+  expect(counts.get("b")).toEqual({ customerVoice: 0, retailerVoice: 1 });
+  expect(counts.get("c")).toBeUndefined();
+});
+
+test("voice counts travel through the scorecard rows", () => {
+  const [row] = buildScorecards([input({ agentId: "a", customerVoice: 4, retailerVoice: 1 })], { elapsedDays: 30, fraction: 1 });
+  expect(row).toMatchObject({ customerVoice: 4, retailerVoice: 1 });
 });

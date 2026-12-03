@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { PasswordGeneratorInput } from "@/components/password-generator-input";
 import { Spinner } from "@/components/ui/spinner";
 import { BRANCHES, COMPANIES, ROLES, ROLE_LABELS } from "@/lib/constants";
+import { DPD_BUCKET_LABELS, parseBuckets, TEAM_DPD_BUCKETS } from "@/lib/dpd-bucket";
 import { createUserSchema, updateUserSchema } from "../schemas";
 import { useCreateUser, useUpdateUser } from "../hooks/use-user-mutations";
 import { useTeamOptions } from "../hooks/use-team-options";
@@ -39,6 +40,8 @@ export const TeamFormDialog = ({
 
   // Access grants ticked in the form; the rest of the fields are read from the form on submit.
   const [access, setAccess] = useState<Set<string>>(new Set(user?.access.map(key)));
+  // DPD buckets ticked in the form (empty = every bucket).
+  const [buckets, setBuckets] = useState<string[]>(parseBuckets(user?.dpdBuckets));
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   // Replaces one company's ticked branches, leaving the other companies' grants untouched.
@@ -62,6 +65,7 @@ export const TeamFormDialog = ({
       agencyId: String(f.get("agencyId") ?? ""),
       reportsToId: String(f.get("reportsToId") ?? ""),
       status: user?.status ?? "ACTIVE",
+      dpdBuckets: buckets,
       access: [...access].map((k) => {
         const [company, branch] = k.split("|");
         return { company, branch };
@@ -182,6 +186,21 @@ export const TeamFormDialog = ({
                 );
               })}
             </FieldGroup>
+          </FieldSet>
+
+          <FieldSet>
+            <FieldLegend>DPD buckets</FieldLegend>
+            <FieldDescription>Only for agents and callers: cases are allocated to them only from these buckets. Leave empty for every bucket.</FieldDescription>
+            <Field>
+              <MultiCombobox
+                id="dpd-buckets"
+                value={buckets}
+                onChange={setBuckets}
+                options={TEAM_DPD_BUCKETS.map((b) => ({ value: b, label: DPD_BUCKET_LABELS[b] }))}
+                placeholder="All buckets"
+                emptyLabel="No bucket matches"
+              />
+            </Field>
           </FieldSet>
         </FieldGroup>
       </form>

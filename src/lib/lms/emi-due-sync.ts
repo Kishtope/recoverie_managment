@@ -113,7 +113,7 @@ export const saveBatch = async (rows: EmiDueRow[], today: string, syncedAt: Date
 
   await prisma.$transaction(
     async (tx) => {
-      const existing = await tx.loan.findMany({ where: { agreementNo: { in: good.map((g) => g.agreementNo) } }, select: { id: true, agreementNo: true, customerId: true } });
+      const existing = await tx.loan.findMany({ where: { agreementNo: { in: good.map((g) => g.agreementNo) } }, select: { id: true, agreementNo: true, customerId: true, rateCorrectedAt: true } });
       const byAgreement = new Map(existing.map((l) => [l.agreementNo, l]));
       const loanIds: string[] = [];
       const scheduleRows: { loanId: string; installmentNo: number; dueDate: Date; emiAmount: number; paymentStatus: string; paidAmount: number; pendingAmount: number; paymentDate: Date | null }[] = [];
@@ -135,7 +135,8 @@ export const saveBatch = async (rows: EmiDueRow[], today: string, syncedAt: Date
         let loanId: string;
         if (known) {
           await tx.customer.update({ where: { id: known.customerId }, data: { name: g.customerName } });
-          await tx.loan.update({ where: { id: known.id }, data: fields });
+          // A loan whose rate an Admin corrected keeps that EMI amount; the report's own EMI figure is skipped.
+          await tx.loan.update({ where: { id: known.id }, data: known.rateCorrectedAt ? { ...fields, emiAmount: undefined } : fields });
           loanId = known.id;
           result.updated += 1;
         } else {
@@ -251,19 +252,21 @@ export const finishEmiDueSync = async (run: { id: string; triggeredBy: string; r
       await prisma.emiSyncRun.update({ where: { id: run.id }, data: totals });
     }
     if (totals.failedBatches > 0) {
-      await prisma.emiSyncRun.update({ where: { id: run.id }, data: { status: "FAILED", error: `${totals.failedBatches} of ${totals.batches} ${BATCH_ERROR_SUFFIX}`, finishedAt: new Date() } });
+      // Only a RUNNING run can fail: the stale-lock reaper may already have ended it.
+      await prisma.emiSyncRun.updateMany({ where: { id: run.id, status: "RUNNING" }, data: { status: "FAILED", error: `${totals.failedBatches} of ${totals.batches} ${BATCH_ERROR_SUFFIX}`, finishedAt: new Date() } });
       return;
     }
     // The new report becomes the active one only now that every batch is saved.
-    await prisma.$transaction([
-      prisma.emiSyncRun.updateMany({ where: { isActive: true }, data: { isActive: false } }),
-      prisma.emiSyncRun.update({ where: { id: run.id }, data: { status: "DONE", isActive: true, finishedAt: new Date() } }),
-    ]);
+    // Only a still-RUNNING run may become DONE; if the stale-lock reaper failed it meanwhile, the current active report is left alone.
+    await prisma.$transaction(async (tx) => {
+      const done = await tx.emiSyncRun.updateMany({ where: { id: run.id, status: "RUNNING" }, data: { status: "DONE", isActive: true, finishedAt: new Date() } });
+      if (done.count === 1) await tx.emiSyncRun.updateMany({ where: { isActive: true, id: { not: run.id } }, data: { isActive: false } });
+    });
     if (run.triggeredBy !== "CRON") await logAudit(run.triggeredBy, "cases.sync", "EmiSyncRun", run.id, { total: rows.length, ...totals });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Sync failed";
     console.error("EMI due sync failed:", error);
-    await prisma.emiSyncRun.update({ where: { id: run.id }, data: { status: "FAILED", error: message.slice(0, 2000), finishedAt: new Date() } }).catch(() => {});
+    await prisma.emiSyncRun.updateMany({ where: { id: run.id, status: "RUNNING" }, data: { status: "FAILED", error: message.slice(0, 2000), finishedAt: new Date() } }).catch(() => {});
   }
 };
 

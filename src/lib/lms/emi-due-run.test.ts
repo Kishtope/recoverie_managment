@@ -25,7 +25,8 @@ mock.module("@/lib/prisma", () => ({
     emiSyncRun: {
       // The DONE-today check has `status: "DONE"`, the lock check `status: "RUNNING"`, the resume lookup `status: "FAILED"`.
       findFirst: async ({ where }: { where: { status?: string } }) => (where.status === "DONE" ? doneToday : where.status === "RUNNING" ? running : resumable),
-      updateMany: async (arg: { data: Record<string, unknown> }) => (arg.data.isActive === false ? (activated = false, { count: 1 }) : { count: 0 }),
+      // Run-lifecycle writes are guarded `where status: "RUNNING"`, so they arrive here; the fake treats the run as still RUNNING.
+      updateMany: async (arg: { data: Record<string, unknown> }) => (updates.push(arg.data), { count: 1 }),
       create: async ({ data }: { data: Record<string, unknown> }) => {
         running = { id: "run1", ...data };
         return running;
@@ -35,11 +36,15 @@ mock.module("@/lib/prisma", () => ({
     },
     loan: { findMany: async () => [] },
     $transaction: async (arg: unknown) => {
-      if (typeof arg === "function") {
-        if (failTransactions) throw new Error("db down");
-        return;
-      }
-      activated = true; // the array form is the final "make this report active" step
+      if (failTransactions) throw new Error("db down");
+      // Interactive form: a batch save (loans/customers) or the final "mark DONE and make this report active" step.
+      const tx = {
+        loan: { findMany: async () => [], create: async () => ({ id: "l" }), update: async () => ({}) },
+        customer: { create: async () => ({ id: "c" }), update: async () => ({}) },
+        loanInstallment: { deleteMany: async () => ({}), createMany: async () => ({}) },
+        emiSyncRun: { updateMany: async (a: { data: Record<string, unknown> }) => ((activated ||= a.data.status === "DONE"), { count: 1 }) },
+      };
+      return (arg as (t: typeof tx) => Promise<unknown>)(tx);
     },
   },
 }));

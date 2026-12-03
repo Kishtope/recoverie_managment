@@ -63,7 +63,7 @@ export const toLmsStatement = (input: unknown, today: string): LmsLoanStatement 
 
   const due = schedule.filter((r) => r.status === "OVERDUE" || r.status === "DUE_TODAY");
   const disbursements = rows(raw.DisbursementDetails);
-  const charges: LmsCharge[] = rows(raw.VASs).map((v) => ({ name: text(v.Name) ?? "Charge", amount: num(v.Amount), received: num(v.ReceivedAmount), due: num(v.VASDue) }));
+  const charges: LmsCharge[] = rows(raw.VASs).map((v) => ({ name: text(v.Name) ?? "Charge", amount: num(v.Amount), received: num(v.ReceivedAmount), due: num(v.VASDue), accruedOn: toDay(v.StartDate) ?? toDay(v.DueDate) }));
 
   return {
     financeId: num(raw.FinanceId),

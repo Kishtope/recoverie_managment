@@ -7,11 +7,16 @@ let rows: { dedupeKey: string; userId: string; type: string }[] = [];
 mock.module("@/lib/prisma", () => ({
   prisma: {
     loan: {
-      findMany: async () => [
-        { id: "L1", lastOutcome: "CALLBACK", allocations: [{ agentId: "a1" }] },
-        { id: "L2", lastOutcome: "PTP", allocations: [{ agentId: "a1" }] },
-      ],
+      findMany: async (args: { where: { dispositions?: unknown } }) =>
+        // The second query finds promises whose later instalment falls due today (the loan's own follow-up is an earlier date).
+        args.where.dispositions
+          ? [{ id: "L3", allocations: [{ agentId: "a1" }], dispositions: [{ ptpInstalments: [{ id: "i2" }] }] }]
+          : [
+              { id: "L1", lastOutcome: "CALLBACK", allocations: [{ agentId: "a1" }] },
+              { id: "L2", lastOutcome: "PTP", allocations: [{ agentId: "a1" }] },
+            ],
     },
+    settlement: { findMany: async () => [], updateMany: async () => ({ count: 0 }) }, // the reconcile, expiry and warning jobs that run alongside (nothing to do here)
     notification: {
       createMany: async ({ data, skipDuplicates }: { data: { dedupeKey: string; userId: string; type: string }[]; skipDuplicates: boolean }) => {
         let count = 0;
@@ -46,11 +51,11 @@ test("an empty configured secret never lets anyone in", async () => {
   process.env.CRON_SECRET = "cron-secret";
 });
 
-test("the right secret creates a follow-up and a PTP notification, and running again creates nothing new", async () => {
+test("the right secret creates a follow-up, a PTP notification and one for a later PTP instalment, and running again creates nothing new", async () => {
   const first = await (await call("cron-secret")).json();
-  expect(first).toMatchObject({ due: 2, created: 2 });
-  expect(rows.map((r) => r.type).sort()).toEqual(["FOLLOW_UP_DUE", "PTP_DUE"]);
+  expect(first).toMatchObject({ due: 3, created: 3, completed: 0, expired: 0, expiring: 0 });
+  expect(rows.map((r) => r.type).sort()).toEqual(["FOLLOW_UP_DUE", "PTP_DUE", "PTP_DUE"]);
   const second = await (await call("cron-secret")).json();
-  expect(second).toMatchObject({ due: 2, created: 0 });
-  expect(rows).toHaveLength(2);
+  expect(second).toMatchObject({ due: 3, created: 0 });
+  expect(rows).toHaveLength(3);
 });

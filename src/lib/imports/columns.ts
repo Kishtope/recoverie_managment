@@ -32,6 +32,7 @@ const LOAN_COLUMNS = {
   agreementDate: ["agreementdate"],
   brand: ["brand"],
   productName: ["productname"],
+  productCode: ["productcode", "producttype"],
   lockStatus: ["lockstatus"],
   lockStatusAt: ["lockstatusdatetime"],
   schemeName: ["schemename"],

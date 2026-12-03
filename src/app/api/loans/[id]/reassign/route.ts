@@ -3,6 +3,7 @@ import { requireUser, loanScopeWhere, userScopeWhere } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { moveCase } from "@/lib/reassign-case";
+import { agentTakesBucket, parseBuckets } from "@/lib/dpd-bucket";
 import { findPendingCall } from "@/lib/telephony/pending";
 import { reassignSchema } from "@/features/cases/schemas";
 
@@ -20,7 +21,7 @@ export const POST = async (req: Request, ctx: { params: Promise<{ id: string }> 
 
   const loan = await prisma.loan.findFirst({
     where: { AND: [{ id }, loanScopeWhere(auth.user)] },
-    select: { status: true, allocations: { where: { active: true }, take: 1, select: { id: true, agentId: true } } },
+    select: { status: true, dpd: true, allocations: { where: { active: true }, take: 1, select: { id: true, agentId: true } } },
   });
   if (!loan) return NextResponse.json({ error: "Case not found" }, { status: 404 });
   if (loan.status === "CLOSED") return NextResponse.json({ error: "This loan is closed" }, { status: 409 });
@@ -28,9 +29,11 @@ export const POST = async (req: Request, ctx: { params: Promise<{ id: string }> 
   // The new holder must be an active agent (or agency owner) inside the caller's own user scope.
   const agent = await prisma.user.findFirst({
     where: { AND: [userScopeWhere(auth.user), { id: parsed.data.agentId, status: "ACTIVE", role: { in: ["AGENT", "CALLER", "AGENCY_OWNER"] } }] },
-    select: { id: true, name: true, agencyId: true },
+    select: { id: true, name: true, agencyId: true, dpdBuckets: true },
   });
   if (!agent) return NextResponse.json({ error: "Choose an agent inside your team" }, { status: 400 });
+  // An agent limited to some DPD buckets can't be given a case outside them.
+  if (!agentTakesBucket(parseBuckets(agent.dpdBuckets), loan.dpd)) return NextResponse.json({ error: `${agent.name} is not given cases in this DPD bucket` }, { status: 400 });
 
   const current = loan.allocations[0];
   if (current?.agentId === agent.id) return NextResponse.json({ error: `Already allocated to ${agent.name}` }, { status: 409 });

@@ -1,8 +1,8 @@
 import type { CurrentUser } from "@/lib/access";
 import { userScopeWhere } from "@/lib/access";
-import { todayIst } from "@/lib/dates";
+import { addDays, todayIst } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
-import { buildScorecards, monthDays, monthProgress, type ScorecardInput } from "@/lib/scorecard";
+import { buildScorecards, monthDays, monthProgress, voiceCountsByAgent, type ScorecardInput } from "@/lib/scorecard";
 import type { ScorecardsResponse } from "@/features/scorecards/types";
 import { userWiseRows } from "./loans";
 import { loadPeriodData } from "./period";
@@ -28,6 +28,13 @@ export const loadScorecards = async (user: CurrentUser, month: string, today: st
   ]);
   const ids = agents.map((a) => a.id);
   const targets = await prisma.agentTarget.findMany({ where: { month, userId: { in: ids } }, select: { userId: true, collectionAmount: true, casesResolved: true } });
+  // Voice notes the callers saved with their outcomes this month, counted per caller and source.
+  const voiceGroups = await prisma.disposition.groupBy({
+    by: ["agentId", "voiceSource"],
+    where: { agentId: { in: ids }, voiceSource: { not: null }, createdAt: { gte: new Date(`${range.from}T00:00:00+05:30`), lt: new Date(`${addDays(range.to, 1)}T00:00:00+05:30`) } },
+    _count: { _all: true },
+  });
+  const voice = voiceCountsByAgent(voiceGroups.map((g) => ({ agentId: g.agentId, voiceSource: g.voiceSource, count: g._count._all })));
 
   const money = new Map(userWiseRows(period.rows).filter((r) => r.agentId).map((r) => [r.agentId as string, r]));
   const calls = new Map(performance.map((p) => [p.agentId, p]));
@@ -37,6 +44,7 @@ export const loadScorecards = async (user: CurrentUser, month: string, today: st
     const m = money.get(a.id);
     const c = calls.get(a.id);
     const t = target.get(a.id);
+    const v = voice.get(a.id);
     return {
       agentId: a.id,
       name: a.name,
@@ -53,6 +61,8 @@ export const loadScorecards = async (user: CurrentUser, month: string, today: st
       ptpTaken: c?.ptpTaken ?? 0,
       ptpKept: c?.ptpKept ?? 0,
       avgTalkSec: c?.avgTalkSec ?? null,
+      customerVoice: v?.customerVoice ?? 0,
+      retailerVoice: v?.retailerVoice ?? 0,
       targetAmount: t?.collectionAmount?.toNumber() ?? null,
       targetResolved: t?.casesResolved ?? null,
     };

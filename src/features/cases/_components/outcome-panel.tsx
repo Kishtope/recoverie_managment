@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { InfoIcon } from "lucide-react";
+import { InfoIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { DatePicker } from "@/components/date-picker";
 import { FormSelect } from "@/components/form-select";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { cn } from "@/lib/utils";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
@@ -17,28 +17,31 @@ import { todayIst } from "@/lib/dates";
 import { suggestFollowUp } from "@/lib/dispositions";
 import { formatInr } from "@/lib/format";
 import { useAddDisposition } from "../hooks/use-add-disposition";
-import { buildDispositionSchema } from "../schemas";
-import type { OutcomeFormValues as Values } from "../types";
+import { buildDispositionSchema, MAX_PTP_INSTALMENTS } from "../schemas";
+import type { OutcomeFormValues as Values, PtpRowValues } from "../types";
 import type { Answers } from "./customer-query-card";
 
-const EMPTY: Values = { choice: "", ptpDate: "", ptpAmount: "", paidAmount: "", paymentDate: "", transactionRef: "", callbackTime: "", nextFollowUpOn: "", reason: "", category: "", remarks: "" };
+const EMPTY: Values = { choice: "", paidAmount: "", paymentDate: "", transactionRef: "", callbackTime: "", nextFollowUpOn: "", reason: "", category: "", remarks: "", voiceSource: "", voiceNote: "" };
+
+// A new, empty row of the promise plan.
+const EMPTY_ROW: PtpRowValues = { date: "", amount: "" };
 
 // Empty text means "not filled"; otherwise the number (NaN is left to zod to reject).
 const toNumber = (text: string) => (text.trim() === "" ? undefined : Number(text));
 
 // A rupee amount field with the ₹ prefix.
-const AmountInput = ({ id, value, onChange, invalid }: { id: string; value: string; onChange: (v: string) => void; invalid: boolean }) => (
+const AmountInput = ({ id, value, onChange, invalid, label }: { id: string; value: string; onChange: (v: string) => void; invalid: boolean; label?: string }) => (
   <InputGroup>
     <InputGroupAddon>
       <InputGroupText>₹</InputGroupText>
     </InputGroupAddon>
-    <InputGroupInput id={id} inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={invalid} />
+    <InputGroupInput id={id} inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={invalid} aria-label={label} />
   </InputGroup>
 );
 
 /**
  * @component OutcomePanel
- * @description The outcome form, shown in the right-hand panel of the case page (it replaced the "Add outcome" dialog). The agent picks what
+ * @description The compact "Log call outcome" form at the top of the case page's action column (no card of its own; the column gives it a title). The agent picks what
  * happened and only the fields that outcome needs appear. A follow-up date is suggested for outcomes that need one and can be changed (a
  * promise always follows up on the promised day). Saving records one interaction: the outcome plus the customer answers typed in the query card.
  * The same zod schema the API uses validates it; the hook shows the toast.
@@ -48,6 +51,7 @@ const AmountInput = ({ id, value, onChange, invalid }: { id: string; value: stri
  * @param answers Customer answers typed so far; the filled ones are saved with the outcome.
  * @param onSaved Called after a successful save (the page clears the answers and resets this form).
  * @param initialChoice Choice selected when the panel first mounts (a missed call opens it as "No answer"). The page remounts the panel (new key) to reseed it.
+ * @param className Layout classes from the page.
  */
 export const OutcomePanel = ({
   loanId,
@@ -56,6 +60,7 @@ export const OutcomePanel = ({
   answers,
   onSaved,
   initialChoice,
+  className,
 }: {
   loanId: string;
   overdueAmount: number | null;
@@ -63,15 +68,20 @@ export const OutcomePanel = ({
   answers: Answers;
   onSaved: () => void;
   initialChoice?: string;
+  className?: string;
 }) => {
   const { mutate, isPending } = useAddDisposition();
   const today = todayIst();
   const [values, setValues] = useState<Values>(() => ({ ...EMPTY, choice: initialChoice ?? "", nextFollowUpOn: initialChoice ? suggestFollowUp(initialChoice, today) : "" }));
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // The promise as dated rows (a customer can promise a part today and the rest later); at least one row is always shown.
+  const [plan, setPlan] = useState<PtpRowValues[]>([EMPTY_ROW]);
   // Once the agent picks a follow-up date themselves, changing the outcome no longer overwrites it with a suggestion.
   const [followUpTouched, setFollowUpTouched] = useState(false);
 
   const set = (field: keyof Values, value: string) => setValues((v) => ({ ...v, [field]: value }));
+  // Edits one field of one promise row.
+  const setRow = (index: number, field: keyof PtpRowValues, value: string) => setPlan((rows) => rows.map((r, i) => (i === index ? { ...r, [field]: value } : r)));
 
   // Changing the outcome keeps what was typed, and suggests a follow-up date unless the agent has chosen their own.
   const onChoiceChange = (choice: string) =>
@@ -92,8 +102,9 @@ export const OutcomePanel = ({
     const parsed = buildDispositionSchema().safeParse({
       outcome: picked.outcome,
       outcomeDetail: "detail" in picked ? picked.detail : undefined,
-      ptpDate: values.ptpDate || undefined,
-      ptpAmount: toNumber(values.ptpAmount),
+      ptpPlan: values.choice === "PTP" ? plan.map((r) => ({ date: r.date || undefined, amount: toNumber(r.amount) })) : undefined,
+      voiceSource: values.voiceSource || undefined,
+      voiceNote: values.voiceNote.trim() || undefined,
       paidAmount: toNumber(values.paidAmount),
       paymentDate: values.paymentDate || undefined,
       transactionRef: values.transactionRef || undefined,
@@ -105,7 +116,8 @@ export const OutcomePanel = ({
       responses,
     });
     if (!parsed.success) {
-      setErrors(Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])));
+      // Promise-row errors are keyed `ptpPlan.<row>.<field>`; everything else by its field name (first message wins).
+      setErrors(Object.fromEntries(parsed.error.issues.map((i) => [i.path.length > 1 && i.path[0] === "ptpPlan" ? i.path.join(".") : String(i.path[0]), i.message]).reverse()));
       return;
     }
     setErrors({});
@@ -113,6 +125,7 @@ export const OutcomePanel = ({
   };
 
   const c = values.choice;
+  const planTotal = plan.reduce((sum, r) => sum + (toNumber(r.amount) || 0), 0);
   const paidNow = toNumber(values.paidAmount);
   // What would still be unpaid after this part payment (only shown once a valid amount is typed).
   const remaining = overdueAmount !== null && paidNow !== undefined && paidNow > 0 && !Number.isNaN(paidNow) ? Math.max(overdueAmount - paidNow, 0) : null;
@@ -122,25 +135,21 @@ export const OutcomePanel = ({
   const showFollowUp = c === "PART_PAID" || c === "CALLBACK" || c === "NO_ANSWER" || c === "BUSY" || c === "OTHER";
 
   return (
-    <Card id="outcome-panel" className="scroll-mt-4">
-      <form onSubmit={onSubmit} noValidate className="contents">
-        <CardHeader>
-          <CardTitle>Record outcome</CardTitle>
-          <CardDescription>What happened on this call? It is saved to the history with the customer&apos;s answers and cannot be edited later.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <FieldGroup>
+    <form id="outcome-panel" onSubmit={onSubmit} noValidate className={cn("flex scroll-mt-4 flex-col gap-3", className)}>
+          <FieldGroup className="gap-3">
             <Field data-invalid={!!errors.outcome}>
-              <FieldLabel id="outcome-label">Result of the conversation</FieldLabel>
+              <FieldLabel id="outcome-label" className="sr-only">Result of the conversation</FieldLabel>
               <ToggleGroup
                 aria-labelledby="outcome-label"
                 variant="outline"
+                size="sm"
+                spacing={1}
                 className="flex-wrap"
                 value={c ? [c] : []}
                 onValueChange={(v) => v[0] && onChoiceChange(v[0])}
               >
                 {OUTCOME_CHOICES.map((o) => (
-                  <ToggleGroupItem key={o.value} value={o.value}>
+                  <ToggleGroupItem key={o.value} value={o.value} className="h-7 px-2 text-[13px]">
                     {o.label}
                   </ToggleGroupItem>
                 ))}
@@ -149,19 +158,36 @@ export const OutcomePanel = ({
             </Field>
 
             {c === "PTP" && (
-              <>
-                <Field data-invalid={!!errors.ptpDate}>
-                  <FieldLabel>Promise date</FieldLabel>
-                  <DatePicker value={values.ptpDate} onChange={(v) => set("ptpDate", v)} min={today} placeholder="Pick the promised date" />
-                  <FieldDescription>The case comes back to your follow-ups on this day.</FieldDescription>
-                  {errors.ptpDate && <FieldError>{errors.ptpDate}</FieldError>}
-                </Field>
-                <Field data-invalid={!!errors.ptpAmount}>
-                  <FieldLabel htmlFor="ptpAmount">Promised amount</FieldLabel>
-                  <AmountInput id="ptpAmount" value={values.ptpAmount} onChange={(v) => set("ptpAmount", v)} invalid={!!errors.ptpAmount} />
-                  {errors.ptpAmount && <FieldError>{errors.ptpAmount}</FieldError>}
-                </Field>
-              </>
+              <FieldSet className="gap-2">
+                <FieldLegend variant="label">Promised payments</FieldLegend>
+                {plan.map((row, i) => (
+                  <Field key={i} data-invalid={!!errors[`ptpPlan.${i}.date`] || !!errors[`ptpPlan.${i}.amount`]}>
+                    <div className="flex items-start gap-2">
+                      <div className="min-w-0 flex-1">
+                        <DatePicker value={row.date} onChange={(v) => setRow(i, "date", v)} min={today} placeholder="Pick the promised date" />
+                      </div>
+                      <div className="w-36 shrink-0">
+                        <AmountInput id={`ptpAmount-${i}`} label={`Promised amount ${i + 1}`} value={row.amount} onChange={(v) => setRow(i, "amount", v)} invalid={!!errors[`ptpPlan.${i}.amount`]} />
+                      </div>
+                      {plan.length > 1 && (
+                        <Button type="button" size="icon" variant="ghost" aria-label={`Remove promised date ${i + 1}`} onClick={() => setPlan((rows) => rows.filter((_, j) => j !== i))}>
+                          <Trash2Icon />
+                        </Button>
+                      )}
+                    </div>
+                    {(errors[`ptpPlan.${i}.date`] || errors[`ptpPlan.${i}.amount`]) && <FieldError>{errors[`ptpPlan.${i}.date`] ?? errors[`ptpPlan.${i}.amount`]}</FieldError>}
+                  </Field>
+                ))}
+                {errors.ptpPlan && <FieldError>{errors.ptpPlan}</FieldError>}
+                <div className="flex items-center justify-between gap-2">
+                  <Button type="button" size="sm" variant="outline" disabled={plan.length >= MAX_PTP_INSTALMENTS} onClick={() => setPlan((rows) => [...rows, EMPTY_ROW])}>
+                    <PlusIcon data-icon="inline-start" />
+                    Add another date
+                  </Button>
+                  {plan.length > 1 && <span className="text-sm text-muted-foreground">Total <strong className="font-semibold text-foreground">{formatInr(planTotal)}</strong></span>}
+                </div>
+                <FieldDescription>The case comes back to your follow-ups on the earliest date.</FieldDescription>
+              </FieldSet>
             )}
 
             {(c === "PAID" || c === "PART_PAID") && (
@@ -281,26 +307,53 @@ export const OutcomePanel = ({
               </Field>
             )}
 
-            {c === "PTP" && values.ptpDate && <p className="text-sm text-muted-foreground">Follow-up is set for the promise date. The promise stays pending until a payment is recorded.</p>}
+            {c === "PTP" && plan.some((r) => r.date) && <p className="text-sm text-muted-foreground">Follow-up is set for the earliest promised date. The promise stays pending until a payment is recorded.</p>}
             {endsFollowUp && <p className="text-sm text-muted-foreground">Your manager is told about this case. No follow-up is scheduled and calls are paused until they review it.</p>}
 
+            {/* Optional: what the customer or the retailer said, shown in the Customer voice / Retailer voice follow-up tabs. */}
+            <Field data-invalid={!!errors.voiceSource || !!errors.voiceNote}>
+              <FieldLabel id="voice-label">Voice (optional)</FieldLabel>
+              <ToggleGroup
+                aria-labelledby="voice-label"
+                variant="outline"
+                size="sm"
+                spacing={1}
+                value={values.voiceSource ? [values.voiceSource] : []}
+                onValueChange={(v) => set("voiceSource", v[0] ?? "")}
+              >
+                <ToggleGroupItem value="CUSTOMER" className="h-7 px-2 text-[13px]">Customer</ToggleGroupItem>
+                <ToggleGroupItem value="RETAILER" className="h-7 px-2 text-[13px]">Retailer</ToggleGroupItem>
+              </ToggleGroup>
+              <Textarea
+                id="voiceNote"
+                rows={2}
+                className="min-h-14"
+                placeholder="What did they say?"
+                value={values.voiceNote}
+                onChange={(e) => set("voiceNote", e.target.value)}
+                maxLength={500}
+                aria-label="Voice note"
+                aria-invalid={!!errors.voiceNote}
+              />
+              {(errors.voiceSource || errors.voiceNote) && <FieldError>{errors.voiceSource ?? errors.voiceNote}</FieldError>}
+            </Field>
+
             <Field data-invalid={!!errors.remarks}>
-              <FieldLabel htmlFor="remarks">Remarks</FieldLabel>
-              <Textarea id="remarks" rows={3} value={values.remarks} onChange={(e) => set("remarks", e.target.value)} maxLength={1000} aria-invalid={!!errors.remarks} />
+              <FieldLabel htmlFor="remarks">Notes</FieldLabel>
+              <Textarea id="remarks" rows={2} className="min-h-14" value={values.remarks} onChange={(e) => set("remarks", e.target.value)} maxLength={1000} aria-invalid={!!errors.remarks} />
               {errors.remarks && <FieldError>{errors.remarks}</FieldError>}
             </Field>
 
             {errors.responses && <FieldError>{errors.responses}</FieldError>}
           </FieldGroup>
-        </CardContent>
-        <CardFooter className="flex-col items-stretch gap-2">
-          <Button type="submit" variant="accent" size="lg" disabled={isPending || !c}>
-            {isPending && <Spinner data-icon="inline-start" />}
-            {isPending ? "Saving…" : "Save interaction"}
-          </Button>
-          <p className="text-center text-xs text-muted-foreground">{answered ? `${answered} customer ${answered === 1 ? "answer" : "answers"} will be saved with it.` : "No customer answers written yet."}</p>
-        </CardFooter>
-      </form>
-    </Card>
+      {/* Save stays pinned to the bottom of the panel's scroll box, so it is reachable however long the form grows. */}
+      <div className="sticky bottom-0 flex items-center gap-3 bg-card pt-1">
+        <Button type="submit" variant="accent" disabled={isPending || !c} className="flex-1">
+          {isPending && <Spinner data-icon="inline-start" />}
+          {isPending ? "Saving…" : "Save outcome"}
+        </Button>
+        <span className="max-w-[45%] text-xs text-muted-foreground">{answered ? `${answered} ${answered === 1 ? "answer" : "answers"} saved with it` : "No answers written yet"}</span>
+      </div>
+    </form>
   );
 };

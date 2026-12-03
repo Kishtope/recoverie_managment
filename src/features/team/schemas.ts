@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BRANCHES, COMPANIES, ROLES } from "@/lib/constants";
+import { TEAM_DPD_BUCKETS } from "@/lib/dpd-bucket";
 
 // Shared by the Team form and the /api/users routes.
 const access = z.object({ company: z.enum(COMPANIES), branch: z.enum(BRANCHES) });
@@ -17,6 +18,8 @@ const base = z.object({
   agencyId: z.string().optional(),
   reportsToId: z.string().optional(),
   access: z.array(access).default([]),
+  // DPD buckets this user is given cases from; empty = every bucket.
+  dpdBuckets: z.array(z.enum(TEAM_DPD_BUCKETS)).default([]),
 });
 
 // Everyone except an Admin must report to someone.

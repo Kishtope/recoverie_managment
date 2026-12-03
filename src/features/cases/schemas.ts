@@ -7,6 +7,17 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a valid date");
 const amount = z.number({ error: "Enter an amount" }).positive("Amount must be more than 0").max(99_999_999);
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick a valid time");
 
+// One promised instalment: the day the customer says they will pay and how much.
+export const ptpInstalmentSchema = z.object({
+  date: z.string({ error: "Pick the promised date" }).regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a valid date"),
+  amount,
+});
+export type PtpInstalmentInput = z.infer<typeof ptpInstalmentSchema>;
+// A promise can be split into up to this many dated instalments.
+export const MAX_PTP_INSTALMENTS = 6;
+// Who a voice note came from.
+export const VOICE_SOURCES = ["CUSTOMER", "RETAILER"] as const;
+
 // One customer answer sent with an outcome. Only the question id and the answer travel: the server copies the question text itself.
 export const responseSchema = z.object({
   questionId: z.string().min(1),
@@ -24,6 +35,10 @@ export const buildDispositionSchema = (today: string = todayIst()) =>
       outcomeDetail: z.enum(OUTCOME_DETAILS).optional(),
       ptpDate: day.optional(),
       ptpAmount: amount.optional(),
+      // 1-6 dated instalments; the older single ptpDate + ptpAmount pair is still accepted as a one-row plan.
+      ptpPlan: z.array(ptpInstalmentSchema).min(1, "Add at least one promised date").max(MAX_PTP_INSTALMENTS, `At most ${MAX_PTP_INSTALMENTS} dates`).optional(),
+      voiceSource: z.enum(VOICE_SOURCES).optional(),
+      voiceNote: z.string().trim().max(500, "Keep the voice note under 500 characters").optional(),
       paidAmount: amount.optional(),
       paymentDate: day.optional(),
       transactionRef: z.string().trim().max(100, "Keep the reference under 100 characters").optional(),
@@ -44,9 +59,21 @@ export const buildDispositionSchema = (today: string = todayIst()) =>
         ctx.addIssue({ code: "custom", path: ["outcomeDetail"], message: "This detail doesn't match the outcome" });
       }
       if (v.outcome === "PTP") {
-        need("ptpDate", "Enter the promised date");
-        need("ptpAmount", "Enter the promised amount");
+        if (!v.ptpPlan) {
+          need("ptpDate", "Enter the promised date");
+          need("ptpAmount", "Enter the promised amount");
+        } else {
+          const dates = v.ptpPlan.map((r) => r.date);
+          if (new Set(dates).size !== dates.length) ctx.addIssue({ code: "custom", path: ["ptpPlan"], message: "Each promised date must be different" });
+          v.ptpPlan.forEach((r, i) => {
+            if (r.date < today) ctx.addIssue({ code: "custom", path: ["ptpPlan", i, "date"], message: "Date can't be in the past" });
+          });
+        }
       }
+      // A voice note needs its source and the source needs a note: both or neither.
+      const voiceText = v.voiceNote ?? "";
+      if (v.voiceSource && !voiceText) ctx.addIssue({ code: "custom", path: ["voiceNote"], message: "Write what the customer or retailer said" });
+      if (!v.voiceSource && voiceText) ctx.addIssue({ code: "custom", path: ["voiceSource"], message: "Choose customer or retailer" });
       if (v.outcome === "PAID" || v.outcome === "PART_PAID") {
         need("paidAmount", "Enter the amount paid");
         need("paymentDate", "Enter the payment date");
@@ -74,13 +101,23 @@ export const buildDispositionSchema = (today: string = todayIst()) =>
       if (new Set(ids).size !== ids.length) ctx.addIssue({ code: "custom", path: ["responses"], message: "A question was answered twice" });
     })
     .transform((v) => {
+      // The promise as dated instalments, earliest first; an old single-date payload becomes one row.
+      const plan =
+        v.outcome !== "PTP"
+          ? undefined
+          : (v.ptpPlan ?? (v.ptpDate && v.ptpAmount !== undefined ? [{ date: v.ptpDate, amount: v.ptpAmount }] : undefined))?.slice().sort((a, b) => a.date.localeCompare(b.date));
+      const planTotal = plan ? Math.round(plan.reduce((sum, r) => sum + r.amount, 0) * 100) / 100 : undefined;
       const paid = v.outcome === "PAID" || v.outcome === "PART_PAID";
       const refusedOrDispute = v.outcome === "REFUSED_DISPUTE";
       return {
         outcome: v.outcome,
         outcomeDetail: v.outcomeDetail,
-        ptpDate: v.outcome === "PTP" ? v.ptpDate : undefined,
-        ptpAmount: v.outcome === "PTP" ? v.ptpAmount : undefined,
+        ptpPlan: plan,
+        // Summary kept on the Disposition: the earliest promised day and the total promised.
+        ptpDate: plan?.[0]?.date,
+        ptpAmount: planTotal,
+        voiceSource: v.voiceSource && v.voiceNote ? v.voiceSource : undefined,
+        voiceNote: v.voiceSource && v.voiceNote ? v.voiceNote : undefined,
         paidAmount: paid ? v.paidAmount : undefined,
         paymentDate: paid ? v.paymentDate : undefined,
         transactionRef: v.outcome === "PAID" ? v.transactionRef || undefined : undefined,
@@ -99,6 +136,10 @@ export type DispositionValues = z.output<ReturnType<typeof buildDispositionSchem
 // Body of POST /api/loans/[id]/reassign: the agent the case moves to.
 export const reassignSchema = z.object({ agentId: z.string().min(1, "Choose an agent") });
 export type ReassignInput = z.infer<typeof reassignSchema>;
+
+// Body of PATCH /api/loans/[id]/secondary-agent: the backup agent, or null to remove the backup.
+export const secondaryAgentSchema = z.object({ agentId: z.string().min(1, "Choose an agent").nullable() });
+export type SecondaryAgentInput = z.infer<typeof secondaryAgentSchema>;
 
 // Body of PATCH /api/loans/[id]: an Admin or Manager corrects the case's overdue amount (in rupees, two decimals at most).
 export const updateOverdueSchema = z.object({

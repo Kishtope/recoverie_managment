@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
+import { DPD_BUCKET_LABELS, parseBuckets } from "@/lib/dpd-bucket";
 import type { DataTableColumn } from "@/components/data-table";
 import { ROLE_LABELS } from "@/lib/constants";
 import type { TeamUser } from "../types";
@@ -62,6 +63,14 @@ export const getTeamColumns = ({
     key: "branches",
     header: "Branches",
     cell: (u) => orDash([...new Set(u.access.map((a) => `${a.company} · ${a.branch}`))].join(", ")),
+  },
+  {
+    key: "dpdBuckets",
+    header: "DPD buckets",
+    cell: (u) => {
+      const buckets = parseBuckets(u.dpdBuckets);
+      return buckets.length ? buckets.map((b) => DPD_BUCKET_LABELS[b]).join(", ") : "All";
+    },
   },
   {
     key: "status",

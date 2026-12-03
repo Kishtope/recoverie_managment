@@ -6,7 +6,8 @@ import type { EmiDueRow } from "./emi-report";
 export type DueFigures = { overdueAmount: number | null; pendingEmis: number | null; penaltyCharges: number | null; emiAmount: number | null };
 
 // A loan we hold, as the planner sees it.
-export type KnownLoan = { id: string; status: string } & DueFigures;
+// `rateCorrected` is true once an Admin corrected the loan's rate: the report then no longer overwrites its EMI amount.
+export type KnownLoan = { id: string; status: string; rateCorrected?: boolean } & DueFigures;
 
 // One loan whose figures the report would change; `patch` holds only the fields that differ.
 export type PlannedChange = { id: string; agreementNo: string; patch: Partial<DueFigures> };
@@ -56,7 +57,7 @@ export const planEmiSync = (rows: EmiDueRow[], known: Map<string, KnownLoan>): S
       plan.invalid += 1;
       continue;
     }
-    const patch = Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== loan[k as keyof DueFigures])) as Partial<DueFigures>;
+    const patch = Object.fromEntries(Object.entries(next).filter(([k, v]) => !(k === "emiAmount" && loan.rateCorrected) && v !== loan[k as keyof DueFigures])) as Partial<DueFigures>;
     if (Object.keys(patch).length) plan.changes.push({ id: loan.id, agreementNo, patch });
     else plan.unchanged += 1;
   }
@@ -69,12 +70,13 @@ export const loadKnownLoans = async (agreementNos: string[]) => {
   for (const part of chunk(agreementNos, 1000)) {
     const loans = await prisma.loan.findMany({
       where: { agreementNo: { in: part } },
-      select: { id: true, agreementNo: true, status: true, overdueAmount: true, pendingEmis: true, penaltyCharges: true, emiAmount: true },
+      select: { id: true, agreementNo: true, status: true, overdueAmount: true, pendingEmis: true, penaltyCharges: true, emiAmount: true, rateCorrectedAt: true },
     });
     for (const l of loans) {
       known.set(l.agreementNo, {
         id: l.id,
         status: l.status,
+        rateCorrected: l.rateCorrectedAt !== null,
         overdueAmount: l.overdueAmount?.toNumber() ?? null,
         pendingEmis: l.pendingEmis,
         penaltyCharges: l.penaltyCharges?.toNumber() ?? null,

@@ -1,7 +1,7 @@
 import { useUrlListParams, type FilterConfig } from "@/hooks/use-url-list-params";
 import { todayIst } from "@/lib/dates";
 import { BRANCHES, COMPANIES } from "@/lib/constants";
-import { DPD_BUCKETS } from "@/lib/dpd-bucket";
+import { DPD_BUCKET_CHOICES } from "@/lib/dpd-bucket";
 import { fyMonths, getFy, recentFys } from "@/lib/fy";
 import type { TeamFilters } from "../types";
 
@@ -17,7 +17,7 @@ const TEAM_FILTERS: FilterConfig = {
   branch: { default: "all", values: ["all", ...BRANCHES] },
   agency: { default: "all" },
   agent: { default: "all" },
-  bucket: { default: "all", values: ["all", ...DPD_BUCKETS] },
+  bucket: { default: "all", values: ["all", ...DPD_BUCKET_CHOICES] },
   sort: { default: "collected", values: ["collected", "allocated", "dueAmount", "pendingAmount", "collectionPct", "paid", "ptp", "pending"] },
 };
 

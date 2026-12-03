@@ -28,7 +28,7 @@ export const POST = async (req: Request) => {
 
   const loan = await prisma.loan.findFirst({
     where: { AND: [{ id: loanId }, ownCaseWhere(auth.user.id)] },
-    select: { status: true, escalatedAt: true, customer: { select: { mobilePrimary: true, mobileAlt: true, doNotCall: true } } },
+    select: { status: true, escalatedAt: true, customer: { select: { mobilePrimary: true, mobileAlt: true, doNotCall: true, phones: { select: { id: true, mobile: true } } } } },
   });
   if (!loan) return NextResponse.json({ error: "Case not found" }, { status: 404 });
   if (loan.status === "CLOSED") return NextResponse.json({ error: "This loan is closed" }, { status: 409 });
@@ -49,7 +49,12 @@ export const POST = async (req: Request) => {
   const agent = await prisma.user.findUnique({ where: { id: auth.user.id }, select: { mobile: true } });
   if (!agent?.mobile) return NextResponse.json({ error: "Add your mobile on the Team page first" }, { status: 400 });
 
-  const customerNumber = numberSlot === "primary" ? loan.customer.mobilePrimary : loan.customer.mobileAlt;
+  const customerNumber =
+    numberSlot === "primary"
+      ? loan.customer.mobilePrimary
+      : numberSlot === "alt"
+        ? loan.customer.mobileAlt
+        : (loan.customer.phones.find((ph) => `extra:${ph.id}` === numberSlot)?.mobile ?? null);
   if (!customerNumber) return NextResponse.json({ error: "This customer has no such number on file" }, { status: 400 });
 
   const provider = getTelephonyProvider();
@@ -59,7 +64,7 @@ export const POST = async (req: Request) => {
       direction: "OUTBOUND",
       loanId,
       agentId: auth.user.id,
-      numberSlot,
+      numberSlot: numberSlot.startsWith("extra:") ? "extra" : numberSlot,
       customerNumberMask: maskMobile(customerNumber),
     },
     select: { id: true },
@@ -77,7 +82,8 @@ export const POST = async (req: Request) => {
     return NextResponse.json({ call: toCallItem(call), canSimulate: devCallToolsEnabled() }, { status: 201 });
   } catch (error) {
     console.error("Telephony startCall failed", error);
-    await prisma.call.update({ where: { id: created.id }, data: { status: "FAILED", failureReason: "Provider error", endedAt: new Date() } });
+    // Only an INITIATED call may fail: a webhook may already have connected it, and a final status never changes.
+    await prisma.call.updateMany({ where: { id: created.id, status: "INITIATED" }, data: { status: "FAILED", failureReason: "Provider error", endedAt: new Date() } });
     return NextResponse.json({ error: "Couldn't place the call" }, { status: 502 });
   }
 };

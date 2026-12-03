@@ -3,6 +3,7 @@ import { requireUser, loanScopeWhere, userScopeWhere } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { moveCase } from "@/lib/reassign-case";
+import { agentTakesBucket, parseBuckets } from "@/lib/dpd-bucket";
 import { findPendingCall } from "@/lib/telephony/pending";
 import { bulkReassignSchema } from "@/features/cases/schemas";
 import type { BulkReassignResult } from "@/features/cases/types";
@@ -19,13 +20,14 @@ export const POST = async (req: Request) => {
 
   const agent = await prisma.user.findFirst({
     where: { AND: [userScopeWhere(auth.user), { id: agentId, status: "ACTIVE", role: { in: ["AGENT", "CALLER", "AGENCY_OWNER"] } }] },
-    select: { id: true, name: true, agencyId: true },
+    select: { id: true, name: true, agencyId: true, dpdBuckets: true },
   });
   if (!agent) return NextResponse.json({ error: "Choose an agent inside your team" }, { status: 400 });
+  const agentBuckets = parseBuckets(agent.dpdBuckets);
 
   const loans = await prisma.loan.findMany({
     where: { AND: [{ id: { in: loanIds } }, loanScopeWhere(auth.user)] },
-    select: { id: true, status: true, allocations: { where: { active: true }, take: 1, select: { id: true, agentId: true } } },
+    select: { id: true, status: true, dpd: true, allocations: { where: { active: true }, take: 1, select: { id: true, agentId: true } } },
   });
   const found = new Map(loans.map((l) => [l.id, l]));
 
@@ -36,6 +38,7 @@ export const POST = async (req: Request) => {
     const current = loan?.allocations[0];
     if (!loan) skipped.push({ loanId, reason: "Case not found" });
     else if (loan.status === "CLOSED") skipped.push({ loanId, reason: "Loan is closed" });
+    else if (!agentTakesBucket(agentBuckets, loan.dpd)) skipped.push({ loanId, reason: `${agent.name} is not given cases in this DPD bucket` });
     else if (current?.agentId === agent.id) skipped.push({ loanId, reason: `Already allocated to ${agent.name}` });
     else if (current?.agentId && (await findPendingCall(prisma, current.agentId, loanId))) skipped.push({ loanId, reason: "The current agent still has to record a call outcome" });
     else movable.push({ loanId, currentAllocationId: current?.id ?? null });
