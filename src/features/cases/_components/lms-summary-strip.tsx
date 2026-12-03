@@ -15,8 +15,8 @@ const Figure = ({ label, value, note, bad }: { label: string; value: ReactNode; 
 
 /**
  * @component LmsSummaryStrip
- * @description The four numbers a collector wants first from the LMS: what is due now, what has been paid, the next EMI and how far through the schedule the loan is.
- * Same one-panel-with-dividers look as the stat strip at the top of the case page.
+ * @description The three LMS numbers the stat strip at the top of the case page does not show: what has been paid, the next EMI and how far through the schedule the loan is.
+ * "Due now" is left out on purpose: it is the same figure as the page's Overdue amount / Pending EMIs.
  * @param statement The loan as the LMS reports it.
  */
 export const LmsSummaryStrip = ({ statement: s, className }: { statement: LmsLoanStatement; className?: string }) => {
@@ -25,8 +25,7 @@ export const LmsSummaryStrip = ({ statement: s, className }: { statement: LmsLoa
   const percentPaid = s.totalEmis > 0 ? Math.round((s.paidEmis / s.totalEmis) * 100) : 0;
 
   return (
-    <section aria-label="LMS summary" className={cn("grid grid-cols-2 gap-px overflow-hidden rounded-card border border-border bg-border md:grid-cols-4", className)}>
-      <Figure label="Due now" value={formatInr(s.dueNow)} bad={s.dueNow > 0} note={s.dueEmis ? `${s.dueEmis} ${s.dueEmis === 1 ? "EMI" : "EMIs"} due or late` : "Nothing due"} />
+    <section aria-label="LMS summary" className={cn("grid grid-cols-1 gap-px overflow-hidden rounded-card border border-border bg-border sm:grid-cols-3", className)}>
       <Figure label="Paid so far" value={formatInr(s.totalReceived)} note={`${s.paidEmis} of ${s.totalEmis} EMIs`} />
       <Figure label="Next EMI" value={next ? formatInr(next.pendingAmount || next.emi) : "-"} note={next ? `due ${formatDay(next.dueDate)}` : "All EMIs paid"} />
       <div className="flex min-w-0 flex-col justify-between gap-3 bg-card p-4">

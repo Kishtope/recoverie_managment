@@ -1,7 +1,7 @@
 import type { LmsCharge, LmsLoanStatement, LmsScheduleRow, LmsScheduleStatus } from "@/features/cases/types";
 
 // The LMS sends numbers as numbers or as strings ("3680.00") and uses "" for nothing; anything unreadable becomes the fallback.
-const num = (value: unknown, fallback = 0) => {
+export const num = (value: unknown, fallback = 0) => {
   if (typeof value === "number") return Number.isFinite(value) ? value : fallback;
   if (typeof value === "string" && value.trim() !== "") {
     const parsed = Number(value);
@@ -14,7 +14,7 @@ const num = (value: unknown, fallback = 0) => {
 const text = (value: unknown) => (typeof value === "string" && value.trim() !== "" ? value.trim() : null);
 
 // Reads either "2026-11-21T00:00:00" / "2026-11-21" or "20-11-2026" into "yyyy-MM-dd". The LMS uses 0001-01-01 for "no date", which becomes null.
-const toDay = (value: unknown) => {
+export const toDay = (value: unknown) => {
   const raw = text(value);
   if (!raw) return null;
   const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);

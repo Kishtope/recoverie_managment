@@ -73,7 +73,7 @@ export const ReceiptDialog = ({ paymentId, onClose }: { paymentId: string | null
           <>
             <p className="display-number pb-2 text-4xl">{formatInr(receipt.amount)}</p>
             <Row label="Customer" value={receipt.customerName} />
-            <Row label="Agreement" value={`${receipt.agreementNo} · ${receipt.company} · ${receipt.branch}`} />
+            <Row label="Agreement" value={[receipt.agreementNo, receipt.company, receipt.branch].filter(Boolean).join(" · ")} />
             <Row label="Received on" value={paidOn} />
             {receipt.mode && <Row label="Paid by" value={receipt.mode} />}
             {receipt.collectedBy && <Row label="Received by" value={receipt.collectedBy} />}

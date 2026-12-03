@@ -13,10 +13,13 @@ const columns: DataTableColumn<ComparisonRow>[] = [
 
 /**
  * @component LmsComparisonTable
- * @description Our imported figures next to the LMS ones, one row per figure, so a stale import is easy to spot. Display only; nothing is written back.
+ * @description Our imported figures next to the LMS ones, listing only the figures that disagree so a stale import is easy to spot. Display only; nothing is written back.
  * @param imported What our database holds for the case.
  * @param statement The loan as the LMS reports it.
  */
-export const LmsComparisonTable = ({ imported, statement, className }: { imported: ImportedFigures; statement: LmsLoanStatement; className?: string }) => (
-  <DataTable className={className} columns={columns} rows={compareWithLms(imported, statement)} getRowKey={(r) => r.key} showIndex={false} />
-);
+export const LmsComparisonTable = ({ imported, statement, className }: { imported: ImportedFigures; statement: LmsLoanStatement; className?: string }) => {
+  // Only the figures that disagree; matching ones are already on the page's stat strip.
+  const rows = compareWithLms(imported, statement).filter((r) => r.differs);
+  if (!rows.length) return <p className={className ? `text-sm text-muted-foreground ${className}` : "text-sm text-muted-foreground"}>Every figure matches the LMS.</p>;
+  return <DataTable className={className} columns={columns} rows={rows} getRowKey={(r) => r.key} showIndex={false} />;
+};

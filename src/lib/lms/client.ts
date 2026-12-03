@@ -44,7 +44,7 @@ export const getLmsLoanByAgreementNo = async (agreementNo: string): Promise<unkn
 };
 
 // Fetches one loan from the LMS by its LMS finance id (the number Customer Dedupe returns). Same failure mapping as the agreement-number lookup.
-const getLmsLoanByFinanceId = async (financeId: number): Promise<unknown> => {
+export const getLmsLoanByFinanceId = async (financeId: number): Promise<unknown> => {
   const { baseUrl, authorization } = lmsConfig();
 
   let res: Response;

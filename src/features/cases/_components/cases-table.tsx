@@ -46,7 +46,7 @@ export const getCasesColumns = ({ showAgent, showRetailer = false }: { showAgent
     ),
   },
   { key: "agreementNo", header: "Agreement no.", cell: (l) => l.agreementNo },
-  { key: "branch", header: "Company · branch", cell: (l) => `${l.company} · ${l.branch}` },
+  { key: "branch", header: "Company · branch", cell: (l) => [l.company, l.branch].filter(Boolean).join(" · ") || "-" },
   { key: "dpd", header: "DPD", cell: (l) => orDash(l.dpd) },
   { key: "overdue", header: "Overdue", cell: (l) => formatInr(l.overdueAmount) },
   {
@@ -54,7 +54,7 @@ export const getCasesColumns = ({ showAgent, showRetailer = false }: { showAgent
     header: "Last outcome",
     cell: (l) => (
       <div className="flex flex-wrap items-center gap-1">
-        <OutcomeBadge outcome={l.lastOutcome} />
+        {l.lastOutcome ? <OutcomeBadge outcome={l.lastOutcome} /> : <span className="text-sm text-muted-foreground">Not contacted yet</span>}
         {l.lastPtpAmount !== null && <span className="text-xs text-muted-foreground">{formatInr(l.lastPtpAmount)}</span>}
         {l.fieldVisitFlag && <Badge variant="outline">Field visit</Badge>}
         {l.escalated && <Badge variant="destructive">Escalated</Badge>}

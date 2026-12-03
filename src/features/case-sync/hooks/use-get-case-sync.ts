@@ -4,8 +4,9 @@ import { toast } from "@/components/ui/toast";
 import { getCaseSyncStatus } from "../api";
 
 // Latest sync run. While one is RUNNING it re-checks every 5 seconds (so every open page sees it finish); otherwise it stays quiet.
-// When a run it watched finishes, the cases list is refreshed and a toast says how it ended.
-export const useGetCaseSync = (enabled: boolean) => {
+// When a run it watched finishes, the cases list is refreshed and a toast says how it ended; only one component per page should set `announce`
+// (the Refresh button), the others just read the shared query so the toast is not shown twice.
+export const useGetCaseSync = (enabled: boolean, announce = true) => {
   const queryClient = useQueryClient();
   const query = useQuery({
     queryFn: getCaseSyncStatus,
@@ -18,7 +19,7 @@ export const useGetCaseSync = (enabled: boolean) => {
   const watchedRunId = useRef<string | null>(null);
   const run = query.data;
   useEffect(() => {
-    if (!run) return;
+    if (!run || !announce) return;
     if (run.status === "RUNNING") {
       watchedRunId.current = run.id;
       return;
@@ -31,7 +32,7 @@ export const useGetCaseSync = (enabled: boolean) => {
     } else {
       toast.add({ title: "Sync failed", description: run.error ?? "The LMS report could not be loaded.", type: "error" });
     }
-  }, [run, queryClient]);
+  }, [run, queryClient, announce]);
 
   return query;
 };

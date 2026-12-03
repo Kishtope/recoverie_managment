@@ -1,5 +1,5 @@
 import { after, NextResponse } from "next/server";
-import { finishEmiDueSync, startEmiDueSync, SyncBusyError } from "@/lib/lms/emi-due-sync";
+import { finishEmiDueSync, startEmiDueSync, SyncAlreadyDoneError, SyncBusyError } from "@/lib/lms/emi-due-sync";
 import { hasValidSecret } from "@/lib/secret";
 
 // The daily sync's trigger: an external scheduler calls this with header x-cron-secret = CRON_SECRET (no login, so the secret is the only protection;
@@ -11,6 +11,8 @@ export const POST = async (req: Request) => {
     after(() => finishEmiDueSync(run));
     return NextResponse.json({ run }, { status: 202 });
   } catch (error) {
+    // Today's report is already saved: the daily trigger firing again is harmless, not an error.
+    if (error instanceof SyncAlreadyDoneError) return NextResponse.json({ skipped: true, message: error.message });
     if (error instanceof SyncBusyError) return NextResponse.json({ error: error.message }, { status: 409 });
     throw error;
   }

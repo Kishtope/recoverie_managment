@@ -5,19 +5,38 @@ import { chunk } from "@/lib/imports/shared";
 import { getEmiDueReport, requestEmiDueReport, type EmiDueRow } from "./emi-report";
 import { LmsError } from "./errors";
 
-// Time between "is the report ready?" checks, and the longest the whole sync waits for the LMS batch job.
-const POLL_GAP_MS = 60_000;
-const MAX_WAIT_MS = 15 * 60_000;
+// Reads a positive number from the environment, falling back to the default when it is unset or not a positive number.
+const envNumber = (name: string, fallback: number) => {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+
+// Time between "is the report ready?" checks (LMS_POLL_INTERVAL_MS), the longest the whole sync waits for the LMS batch job (LMS_MAX_WAIT_MS)
+// and rows written per database transaction (LMS_SYNC_BATCH_SIZE). Read per call so they can be tuned without a code change.
+const pollGapMs = () => envNumber("LMS_POLL_INTERVAL_MS", 60_000);
+const maxWaitMs = () => envNumber("LMS_MAX_WAIT_MS", 15 * 60_000);
+const batchSize = () => Math.floor(envNumber("LMS_SYNC_BATCH_SIZE", 200));
 // A RUNNING row older than this is treated as dead (crashed server) so it can never block syncs forever.
 const STALE_LOCK_MS = 30 * 60_000;
-// Rows written per database transaction.
-const BATCH_SIZE = 200;
+// A report requested this recently by a run that died can be picked up again instead of asking the LMS for another one.
+const RESUME_WINDOW_MS = 6 * 3600_000;
+// Error texts of runs whose report is still worth reading again (the server stopped, or only some batches failed).
+const STALE_ERROR = "Timed out (the server stopped before it finished)";
+const BATCH_ERROR_SUFFIX = "batch(es) failed";
 
 // Thrown when another sync is already running; the route turns it into HTTP 409.
 export class SyncBusyError extends Error {
   constructor() {
     super("A sync is already running. Wait for it to finish.");
     this.name = "SyncBusyError";
+  }
+}
+
+// Thrown for the daily (cron) trigger when today's report was already saved completely; the routes treat it as "nothing to do".
+export class SyncAlreadyDoneError extends Error {
+  constructor() {
+    super("Today's report was already synced.");
+    this.name = "SyncAlreadyDoneError";
   }
 }
 
@@ -140,28 +159,66 @@ export const saveBatch = async (rows: EmiDueRow[], today: string, syncedAt: Date
 // Waits `ms` between report checks.
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Asks the LMS for the day's report and polls until it is ready: only "Pending / Running" retries (every 60 s, up to 15 min); any other problem stops with its error.
-const fetchEmiDueRows = async (runId: string, date: string) => {
-  const requestId = await requestEmiDueReport(date);
-  await prisma.emiSyncRun.update({ where: { id: runId }, data: { requestId } });
-  const deadline = Date.now() + MAX_WAIT_MS;
+// Asks the LMS for the day's report (or re-reads `resumeRequestId` after a restart) and polls until it is ready: only "Pending / Running" retries
+// (every LMS_POLL_INTERVAL_MS, up to LMS_MAX_WAIT_MS); any other problem stops with its error. Progress is recorded on the run.
+const fetchEmiDueRows = async (runId: string, date: string, resumeRequestId: number | null) => {
+  let requestId = resumeRequestId;
+  if (requestId === null) {
+    requestId = await requestEmiDueReport(date);
+    await prisma.emiSyncRun.update({ where: { id: runId }, data: { requestId } });
+    console.log(`EMI due sync ${runId}: requested report ${requestId}`);
+  }
+  await prisma.emiSyncRun.update({ where: { id: runId }, data: { phase: "WAITING" } });
+  const deadline = Date.now() + maxWaitMs();
+  let resumed = resumeRequestId !== null;
   for (;;) {
-    const report = await getEmiDueReport(requestId);
+    let report;
+    try {
+      report = await getEmiDueReport(requestId);
+    } catch (error) {
+      // The LMS no longer knows the id we resumed: ask for a fresh report once, then keep the normal rules.
+      if (resumed && error instanceof LmsError && error.code === "NOT_FOUND") {
+        resumed = false;
+        requestId = await requestEmiDueReport(date);
+        await prisma.emiSyncRun.update({ where: { id: runId }, data: { requestId } });
+        console.log(`EMI due sync ${runId}: resumed report not found, requested ${requestId}`);
+        continue;
+      }
+      throw error;
+    }
+    await prisma.emiSyncRun.update({ where: { id: runId }, data: { attempts: { increment: 1 } } });
+    console.log(`EMI due sync ${runId}: report ${requestId} is ${report.state === "READY" ? "ready" : report.jobState}`);
     if (report.state === "READY") return report.rows;
-    if (Date.now() + POLL_GAP_MS > deadline) throw new LmsError("UNAVAILABLE", `The LMS report was still ${report.jobState} after ${MAX_WAIT_MS / 60_000} minutes`);
-    await sleep(POLL_GAP_MS);
+    if (Date.now() + pollGapMs() > deadline) throw new LmsError("UNAVAILABLE", `The LMS report was still ${report.jobState} after ${maxWaitMs() / 60_000} minutes`);
+    await sleep(pollGapMs());
   }
 };
 
 // Reserves the single "sync running" slot and returns the run row at once. Dead runs are closed first; if two callers race, the later one backs off.
-// Throws SyncBusyError when a sync is already running.
+// Throws SyncBusyError when a sync is already running, and SyncAlreadyDoneError when the daily (CRON) trigger fires after today's report was saved.
+// A run that died after requesting today's report hands its request id to the new run (returned as `requestId`) so the report is not generated twice.
 export const startEmiDueSync = async (triggeredBy: string) => {
+  const reportDate = toDbDate(todayIst());
+  if (triggeredBy === "CRON" && (await prisma.emiSyncRun.findFirst({ where: { status: "DONE", reportDate }, select: { id: true } }))) throw new SyncAlreadyDoneError();
+
   await prisma.emiSyncRun.updateMany({
     where: { status: "RUNNING", startedAt: { lt: new Date(Date.now() - STALE_LOCK_MS) } },
-    data: { status: "FAILED", error: "Timed out (the server stopped before it finished)", finishedAt: new Date() },
+    data: { status: "FAILED", error: STALE_ERROR, finishedAt: new Date() },
   });
   if (await prisma.emiSyncRun.findFirst({ where: { status: "RUNNING" }, select: { id: true } })) throw new SyncBusyError();
-  const run = await prisma.emiSyncRun.create({ data: { triggeredBy, reportDate: toDbDate(todayIst()) } });
+
+  const resumable = await prisma.emiSyncRun.findFirst({
+    where: {
+      reportDate,
+      requestId: { not: null },
+      status: "FAILED",
+      startedAt: { gte: new Date(Date.now() - RESUME_WINDOW_MS) },
+      OR: [{ error: STALE_ERROR }, { error: { endsWith: BATCH_ERROR_SUFFIX } }],
+    },
+    orderBy: { startedAt: "desc" },
+    select: { requestId: true },
+  });
+  const run = await prisma.emiSyncRun.create({ data: { triggeredBy, reportDate, requestId: resumable?.requestId ?? null } });
   const first = await prisma.emiSyncRun.findFirst({ where: { status: "RUNNING" }, orderBy: [{ startedAt: "asc" }, { id: "asc" }], select: { id: true } });
   if (first && first.id !== run.id) {
     await prisma.emiSyncRun.delete({ where: { id: run.id } });
@@ -170,21 +227,38 @@ export const startEmiDueSync = async (triggeredBy: string) => {
   return run;
 };
 
-// Does the slow part for a run from startEmiDueSync: generate the report, wait for it, save it in batches and record DONE or FAILED on the run.
-// Never throws: a failure is stored on the run and logged, so running it in the background cannot crash the server.
-export const finishEmiDueSync = async (run: { id: string; triggeredBy: string }, date: string = todayIst()) => {
+// Does the slow part for a run from startEmiDueSync: generate the report (or resume its stored request id), wait for it, save it in batches and record
+// DONE or FAILED on the run. A batch that fails is counted and skipped so the others still save, but then the run ends FAILED and does not become the active
+// report; saving is an upsert, so retrying is safe. Never throws: a failure is stored on the run and logged, so running it in the background cannot crash the server.
+export const finishEmiDueSync = async (run: { id: string; triggeredBy: string; requestId?: number | null }, date: string = todayIst()) => {
   try {
-    const rows = await fetchEmiDueRows(run.id, date);
-    await prisma.emiSyncRun.update({ where: { id: run.id }, data: { total: rows.length } });
+    const rows = await fetchEmiDueRows(run.id, date, run.requestId ?? null);
+    await prisma.emiSyncRun.update({ where: { id: run.id }, data: { total: rows.length, phase: "SAVING" } });
     const syncedAt = new Date();
-    const totals = { created: 0, updated: 0, failed: 0 };
-    for (const part of chunk(rows, BATCH_SIZE)) {
-      const r = await saveBatch(part, date, syncedAt);
-      totals.created += r.created;
-      totals.updated += r.updated;
-      totals.failed += r.failed;
+    const totals = { created: 0, updated: 0, failed: 0, batches: 0, failedBatches: 0 };
+    for (const part of chunk(rows, batchSize())) {
+      totals.batches += 1;
+      try {
+        const r = await saveBatch(part, date, syncedAt);
+        totals.created += r.created;
+        totals.updated += r.updated;
+        totals.failed += r.failed;
+      } catch (error) {
+        totals.failedBatches += 1;
+        totals.failed += part.length;
+        console.error(`EMI due sync ${run.id}: batch ${totals.batches} failed:`, error instanceof Error ? error.message : error);
+      }
+      await prisma.emiSyncRun.update({ where: { id: run.id }, data: totals });
     }
-    await prisma.emiSyncRun.update({ where: { id: run.id }, data: { status: "DONE", ...totals, finishedAt: new Date() } });
+    if (totals.failedBatches > 0) {
+      await prisma.emiSyncRun.update({ where: { id: run.id }, data: { status: "FAILED", error: `${totals.failedBatches} of ${totals.batches} ${BATCH_ERROR_SUFFIX}`, finishedAt: new Date() } });
+      return;
+    }
+    // The new report becomes the active one only now that every batch is saved.
+    await prisma.$transaction([
+      prisma.emiSyncRun.updateMany({ where: { isActive: true }, data: { isActive: false } }),
+      prisma.emiSyncRun.update({ where: { id: run.id }, data: { status: "DONE", isActive: true, finishedAt: new Date() } }),
+    ]);
     if (run.triggeredBy !== "CRON") await logAudit(run.triggeredBy, "cases.sync", "EmiSyncRun", run.id, { total: rows.length, ...totals });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Sync failed";

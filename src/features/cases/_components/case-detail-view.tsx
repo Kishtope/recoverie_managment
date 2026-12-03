@@ -129,7 +129,7 @@ export const CaseDetailView = ({ id }: { id: string }) => {
               <div className="flex min-w-0 flex-col gap-1">
                 <h1 className="truncate text-3xl md:text-4xl">{loan.customer.name}</h1>
                 <p className="truncate text-sm text-muted-foreground">
-                  Agreement {loan.agreementNo} · {loan.company} · {loan.branch}
+                  Agreement {[loan.agreementNo, loan.company, loan.branch].filter(Boolean).join(" · ")}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">

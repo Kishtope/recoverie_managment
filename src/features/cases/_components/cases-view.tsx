@@ -17,6 +17,8 @@ import { LoadingView } from "@/components/entity-components/loading-view";
 import { FilterSheet, type FilterField } from "@/components/filter-sheet";
 import { useMe } from "@/features/auth/hooks/use-me";
 import { SyncCasesButton } from "@/features/case-sync/_components/sync-cases-button";
+import { SyncStatusBanner } from "@/features/case-sync/_components/sync-status-banner";
+import { useGetCaseSync } from "@/features/case-sync/hooks/use-get-case-sync";
 import { useGetRetailers } from "@/features/retailers/hooks/use-get-retailers";
 import { useTeamOptions } from "@/features/team/hooks/use-team-options";
 import { BRANCHES, COMPANIES, OUTCOMES, OUTCOME_LABELS, isWorkerRole } from "@/lib/constants";
@@ -71,6 +73,10 @@ export const CasesView = () => {
   const [bulkOpen, setBulkOpen] = useState(false);
   const [allocateOpen, setAllocateOpen] = useState(false);
 
+  // Whether the LMS sync is running right now (Admin / Manager only: the status API is theirs); drives the empty-state wording.
+  const { data: syncRun } = useGetCaseSync(canSeeFlags, false);
+  const syncing = canSeeFlags && syncRun?.status === "RUNNING";
+
   const params = useCasesParams();
   // The search and filters on screen; the list adds paging, the Excel export downloads every match.
   const filterQuery = {
@@ -122,6 +128,7 @@ export const CasesView = () => {
 
   const toolbar = (
     <div className="flex flex-col gap-2">
+      {canSeeFlags && <SyncStatusBanner />}
       <div className="flex flex-wrap items-center gap-2">
         {/* Stage tabs only drive the filter; the table below is shared, so there are no panels. */}
         <Tabs value={params.filters.stage} onValueChange={(v) => params.setFilter("stage", String(v))}>
@@ -186,7 +193,9 @@ export const CasesView = () => {
               ? "No cases match these filters."
               : isAgent
                 ? "No cases are allocated to you yet."
-                : "No cases yet. Use Refresh to load them from the LMS."
+                : syncing
+                  ? "Fetching the latest cases…"
+                  : "No cases yet. Use Refresh to load them from the LMS."
           }
         />
       ) : (

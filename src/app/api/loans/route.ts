@@ -22,6 +22,8 @@ export const GET = async (req: Request) => {
   const pageSize = Math.min(100, Math.max(1, Number.parseInt(sp.get("pageSize") ?? "10", 10) || 10));
 
   const where = buildLoanListWhere(auth.user, sp);
+  // Loans the latest EMI report refreshed come first. Skipped while a sync is running: its half-saved rows must not look fresh yet.
+  const syncing = recent ? false : !!(await prisma.emiSyncRun.findFirst({ where: { status: "RUNNING" }, select: { id: true } }));
 
   const [loans, total] = await Promise.all([
     prisma.loan.findMany({
@@ -44,7 +46,15 @@ export const GET = async (req: Request) => {
         allocations: { where: { active: true }, take: 1, select: { assignedOn: true, agent: { select: { id: true, name: true } } } },
         dispositions: { orderBy: { createdAt: "desc" }, take: 1, select: { ptpAmount: true } },
       },
-      orderBy: recent ? [{ createdAt: "desc" }, { id: "asc" }] : [{ nextFollowUpOn: { sort: "asc", nulls: "last" } }, { dpd: "desc" }, { overdueAmount: "desc" }, { id: "asc" }],
+      orderBy: recent
+        ? [{ createdAt: "desc" }, { id: "asc" }]
+        : [
+            ...(syncing ? [] : [{ lastSyncedAt: { sort: "desc" as const, nulls: "last" as const } }]),
+            { nextFollowUpOn: { sort: "asc", nulls: "last" } },
+            { dpd: "desc" },
+            { overdueAmount: "desc" },
+            { id: "asc" },
+          ],
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),
