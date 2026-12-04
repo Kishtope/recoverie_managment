@@ -9,13 +9,14 @@ export const BRANCHES = [
 export const COMPANIES = ["AF", "BLD", "MF", "MMPL"] as const;
 
 // Roles in display order (mirrors the Prisma `Role` enum) with the label shown in the UI.
-export const ROLES = ["ADMIN", "MANAGER", "AGENCY_OWNER", "AGENT", "CALLER"] as const;
+export const ROLES = ["ADMIN", "MANAGER", "AGENCY_OWNER", "AGENT", "CALLER", "FIELD_AGENT"] as const;
 export const ROLE_LABELS: Record<(typeof ROLES)[number], string> = {
   ADMIN: "Admin",
   MANAGER: "Manager",
   AGENCY_OWNER: "Agency owner",
   AGENT: "Agent",
   CALLER: "Caller",
+  FIELD_AGENT: "Field agent",
 };
 
 // Outcome codes an agent can record on a case (mirrors the Prisma `Outcome` enum) with the label shown in the UI.
@@ -98,3 +99,6 @@ export const SETTLEMENT_MAX_VALIDITY_DAYS = 60;
 
 export const isWorkerRole = (role: string | undefined | null): role is (typeof WORKER_ROLES)[number] => role === "AGENT" || role === "CALLER";
 
+
+// RBI-style window in Indian time in which a field visit may be checked in and recorded: from startHour:00 up to (not including) endHour:00.
+export const FIELD_VISIT_WINDOW = { startHour: 8, endHour: 19 } as const;

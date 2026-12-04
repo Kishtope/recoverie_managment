@@ -13,6 +13,7 @@ enum Role {
   AGENCY_OWNER
   AGENT
   CALLER
+  FIELD_AGENT
 }
 
 enum UserStatus {
@@ -41,6 +42,7 @@ model User {
   reportsTo    User?              @relation("ReportsTo", fields: [reportsToId], references: [id])
   reports      User[]             @relation("ReportsTo")
   lastLoginAt  DateTime?
+  products     Product[] // Products this user is given cases for; empty = every product
   dpdBuckets   Json? // DPD buckets this user is given cases from (see DPD_BUCKETS); null or empty = every bucket
   access       UserAccess[]
   ownedAgency  Agency?            @relation("AgencyOwner")
@@ -50,6 +52,7 @@ model User {
   calls        Call[]             @relation("AgentCalls")
   backupLoans  Loan[]             @relation("SecondaryAgentLoans")
   partPayments PartPayment[]      @relation("PartPaymentCreator")
+  fieldVisits  FieldVisit[]       @relation("FieldAgentVisits")
   createdAt    DateTime           @default(now())
   updatedAt    DateTime           @updatedAt
 }
@@ -316,6 +319,7 @@ model Loan {
   partPayments      PartPayment[]
   settlements       Settlement[]
   messageLogs       MessageLog[]
+  fieldVisits       FieldVisit[]
 
   // Latest retailer / customer voice noted on a call outcome; kept in step with Disposition in one transaction so the Follow-ups voice tabs need no subquery.
   lastVoiceSource VoiceSource?
@@ -570,6 +574,7 @@ model Payment {
   mode          String? // CASH / UPI / ... exactly as the file says (the hub format is not known yet)
   receiptNo     String?
   importRunId   String?
+  fieldVisit    FieldVisit?
   source        String   @default("IMPORT") // "IMPORT" (payments file) or "MANUAL" (recorded in the app)
   collectedById String? // who recorded a MANUAL payment
   dedupeKey     String   @unique // loan + day + amount + receipt, so re-uploading a file never doubles a payment
@@ -596,6 +601,7 @@ enum NotificationType {
   SETTLEMENT_REJECTED
   SETTLEMENT_EXPIRING // an approved offer's deadline is two days away
   SETTLEMENT_COMPLETED
+  FIELD_VISIT_ASSIGNED // a field visit was given to this field agent
 }
 
 // An in-app message for one user about one loan; deduped so the morning job can run twice safely.
@@ -782,6 +788,7 @@ model Product {
   value     Decimal? @db.Decimal(12, 2)
   active    Boolean  @default(true)
   loans     Loan[]
+  users     User[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -865,4 +872,63 @@ model BroadcastRecipient {
   sentAt       DateTime?
 
   @@index([broadcastId, status])
+}
+
+// Why a case was sent to the field.
+enum FieldVisitSource {
+  NOT_REACHABLE_3X // the caller could not reach the customer several times in a row (Loan.fieldVisitFlag)
+  MANUAL // a manager or admin sent it
+}
+
+// Where a visit stands. OPEN has no field agent yet; the first three are "active" (one per loan).
+enum FieldVisitStatus {
+  OPEN
+  ASSIGNED
+  CHECKED_IN
+  COMPLETED
+  CANCELLED
+}
+
+enum FieldVisitOutcome {
+  PAID
+  PART_PAID
+  PTP
+  CUSTOMER_NOT_FOUND
+  ADDRESS_WRONG
+  REFUSED_DISPUTE
+}
+
+// One trip to a customer's address to collect or talk. One active visit per loan; the outcome is filled once and the visit is then COMPLETED.
+model FieldVisit {
+  id              String             @id @default(cuid())
+  loanId          String
+  loan            Loan               @relation(fields: [loanId], references: [id])
+  // Equals loanId while the visit is active (OPEN / ASSIGNED / CHECKED_IN), null after: MySQL has no partial unique index.
+  activeLoanId    String?            @unique
+  fieldAgentId    String?
+  fieldAgent      User?              @relation("FieldAgentVisits", fields: [fieldAgentId], references: [id])
+  source          FieldVisitSource
+  status          FieldVisitStatus   @default(OPEN)
+  dueOn           DateTime           @db.Date // the day the visit should happen by
+  assignedAt      DateTime?
+  checkInAt       DateTime?
+  lat             Decimal?           @db.Decimal(9, 6) // optional: only when the browser gave a location
+  lng             Decimal?           @db.Decimal(9, 6)
+  outcome         FieldVisitOutcome?
+  visitedAt       DateTime?
+  ptpDate         DateTime?          @db.Date
+  ptpAmount       Decimal?           @db.Decimal(12, 2)
+  collectedAmount Decimal?           @db.Decimal(12, 2)
+  paymentMode     String?            @db.VarChar(20)
+  paymentId       String?            @unique // the Payment recorded for the money collected
+  payment         Payment?           @relation(fields: [paymentId], references: [id])
+  photoKey        String? // private storage key (lib/storage.ts), served only through an authenticated route
+  remarks         String?            @db.Text
+  createdById     String
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@index([fieldAgentId, status, dueOn])
+  @@index([loanId])
+  @@index([status, dueOn])
 }

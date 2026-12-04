@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 let role = "MANAGER";
 let agentFound = true;
 let pendingFor: string | null = null;
+let agentProducts: { id: string }[] = [];
 const moved: string[] = [];
 const audits: { action: string; meta: unknown }[] = [];
 
@@ -18,10 +19,10 @@ mock.module("@/lib/reassign-case", () => ({ moveCase: async (_tx: unknown, a: { 
 mock.module("@/lib/telephony/pending", () => ({ findPendingCall: async (_db: unknown, agentId: string) => (pendingFor === agentId ? { id: "c" } : null) }));
 mock.module("@/lib/prisma", () => ({
   prisma: {
-    user: { findFirst: async () => (agentFound ? { id: "a2", name: "Ravi", agencyId: null } : null) },
+    user: { findFirst: async () => (agentFound ? { id: "a2", name: "Ravi", agencyId: null, products: agentProducts } : null) },
     loan: {
       findMany: async () => [
-        { id: "L1", status: "ACTIVE", allocations: [{ id: "x1", agentId: "a1" }] },
+        { id: "L1", status: "ACTIVE", productId: "pA", allocations: [{ id: "x1", agentId: "a1" }] },
         { id: "L2", status: "ACTIVE", allocations: [{ id: "x2", agentId: "a2" }] },
         { id: "L3", status: "CLOSED", allocations: [] },
       ],
@@ -37,6 +38,7 @@ beforeEach(() => {
   role = "MANAGER";
   agentFound = true;
   pendingFor = null;
+  agentProducts = [];
   moved.length = 0;
   audits.length = 0;
 });
@@ -71,4 +73,13 @@ test("a case whose agent still owes a call outcome is skipped", async () => {
   const body = await (await post({ loanIds: ["L1"], agentId: "a2" })).json();
   expect(body.moved).toBe(0);
   expect(body.skipped[0].reason).toContain("call outcome");
+});
+
+test("an agent limited to other products gets the case skipped with a reason", async () => {
+  agentProducts = [{ id: "pB" }];
+  const body = await (await post({ loanIds: ["L1"], agentId: "a2" })).json();
+  expect(body.moved).toBe(0);
+  expect(body.skipped).toEqual([{ loanId: "L1", reason: "Ravi is not given cases of this product" }]);
+  agentProducts = [{ id: "pA" }];
+  expect((await (await post({ loanIds: ["L1"], agentId: "a2" })).json()).moved).toBe(1);
 });

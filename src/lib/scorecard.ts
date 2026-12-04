@@ -16,6 +16,11 @@ export type ScorecardInput = {
   due: number;
   collected: number;
   resolved: number; // cases whose latest outcome in the month is PAID
+  fullyPaid: number; // customers whose whole due was collected
+  partlyPaid: number; // customers with part of the due collected
+  unpaid: number; // customers with a due and nothing collected
+  closed: number; // customers whose loan is closed
+  collectionRecoveryPct: number | null; // (fully paid + closed) / customers that had a due
   calls: number;
   connected: number;
   missed: number; // outbound calls nobody picked up

@@ -30,7 +30,7 @@ export const runAutoAllocation = async ({
 }: Pick<AutoAllocateInput, "rule" | "agentIds" | "bucket" | "dryRun"> & { user: CurrentUser; agreementNos?: string[] }): Promise<AllocationRunOutcome> => {
   const people = await prisma.user.findMany({
     where: { AND: [userScopeWhere(user), { id: { in: agentIds }, status: "ACTIVE", role: { in: ["AGENT", "CALLER"] } }] },
-    select: { id: true, name: true, agencyId: true, dpdBuckets: true, access: { select: { company: true, branch: true } }, _count: { select: { allocations: { where: { active: true } } } } },
+    select: { id: true, name: true, agencyId: true, dpdBuckets: true, products: { select: { id: true } }, access: { select: { company: true, branch: true } }, _count: { select: { allocations: { where: { active: true } } } } },
   });
   if (people.length === 0) return { ok: false, error: "Choose active agents inside your team" };
 
@@ -46,20 +46,20 @@ export const runAutoAllocation = async ({
     }
     totalUnassigned = ids.length;
     rows = ids.length
-      ? await prisma.loan.findMany({ where: { id: { in: ids.slice(0, RUN_CAP) } }, select: { id: true, dpd: true, overdueAmount: true, company: true, branch: true }, orderBy: [{ dpd: "desc" }, { id: "asc" }] })
+      ? await prisma.loan.findMany({ where: { id: { in: ids.slice(0, RUN_CAP) } }, select: { id: true, dpd: true, overdueAmount: true, company: true, branch: true, productId: true }, orderBy: [{ dpd: "desc" }, { id: "asc" }] })
       : [];
   } else {
     const where = { AND: open };
     [rows, totalUnassigned] = await Promise.all([
-      prisma.loan.findMany({ where, select: { id: true, dpd: true, overdueAmount: true, company: true, branch: true }, orderBy: [{ dpd: "desc" }, { id: "asc" }], take: RUN_CAP }),
+      prisma.loan.findMany({ where, select: { id: true, dpd: true, overdueAmount: true, company: true, branch: true, productId: true }, orderBy: [{ dpd: "desc" }, { id: "asc" }], take: RUN_CAP }),
       prisma.loan.count({ where }),
     ]);
   }
-  const loans: PlanLoan[] = rows.map((l) => ({ id: l.id, dpd: l.dpd, overdueAmount: l.overdueAmount?.toNumber() ?? 0, company: l.company, branch: l.branch }));
+  const loans: PlanLoan[] = rows.map((l) => ({ id: l.id, dpd: l.dpd, overdueAmount: l.overdueAmount?.toNumber() ?? 0, company: l.company, branch: l.branch, productId: l.productId }));
 
   const plan = planAllocation(
     loans,
-    people.map((p) => ({ id: p.id, load: p._count.allocations, branches: p.access.map((a) => `${a.company}|${a.branch}`), buckets: parseBuckets(p.dpdBuckets) })),
+    people.map((p) => ({ id: p.id, load: p._count.allocations, branches: p.access.map((a) => `${a.company}|${a.branch}`), buckets: parseBuckets(p.dpdBuckets), productIds: p.products.map((x) => x.id) })),
     rule,
   );
 

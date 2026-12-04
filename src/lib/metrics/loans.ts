@@ -13,6 +13,21 @@ export type PeriodLoanRow = {
   outcomes: OutcomeCode[]; // outcomes recorded inside the period, oldest first (empty = pending)
   ptp: PtpState | null; // state of the latest PTP when the latest outcome is PTP, else null
   collected: number; // money collected on this loan in the period
+  startDue?: number; // what was owed when the period began (overdue now + money collected since); falls back to `overdue`
+  loanClosed?: boolean; // the loan itself is CLOSED in the LMS
+};
+
+// How a customer's money stands for the period, from real payments and dues (not from what the agent typed).
+export type CollectionStatus = "CLOSED" | "PAID" | "PART_PAID" | "UNPAID" | "NO_DUE";
+
+// Closed loan -> CLOSED; nothing due at the start -> NO_DUE; collected all of it -> PAID; some of it -> PART_PAID; none -> UNPAID. Pure.
+export const collectionStatus = (row: Pick<PeriodLoanRow, "overdue" | "startDue" | "collected" | "loanClosed">): CollectionStatus => {
+  const due = row.startDue ?? row.overdue;
+  if (row.loanClosed) return "CLOSED";
+  if (due <= 0) return "NO_DUE";
+  if (row.collected >= due) return "PAID";
+  if (row.collected > 0) return "PART_PAID";
+  return "UNPAID";
 };
 
 export type Summary = {
@@ -90,6 +105,11 @@ export type UserRow = {
   collected: number;
   pendingAmount: number; // due not yet collected, never below 0
   collectionPct: number | null;
+  fullyPaid: number; // customers whose whole due was collected (by payments)
+  partlyPaid: number; // customers with some, not all, of the due collected
+  unpaid: number; // customers with a due and nothing collected
+  closed: number; // customers whose loan is closed
+  recoveryPct: number | null; // (fully paid + closed) / customers that had a due
 };
 
 // The user-wise table: the same rules as summarizeLoans, one row per agent, biggest collected amount first.
@@ -98,6 +118,9 @@ export const userWiseRows = (rows: PeriodLoanRow[]): UserRow[] => {
   return [...groups.entries()]
     .map(([agentId, list]) => {
       const s = summarizeLoans(list);
+      const status = Map.groupBy(list, collectionStatus);
+      const count = (k: CollectionStatus) => status.get(k)?.length ?? 0;
+      const withDue = list.length - count("NO_DUE");
       return {
         agentId,
         allocated: s.cases,
@@ -111,6 +134,11 @@ export const userWiseRows = (rows: PeriodLoanRow[]): UserRow[] => {
         collected: s.collected,
         pendingAmount: Math.max(0, s.dueAmount - s.collected),
         collectionPct: s.collectionPct,
+        fullyPaid: count("PAID"),
+        partlyPaid: count("PART_PAID"),
+        unpaid: count("UNPAID"),
+        closed: count("CLOSED"),
+        recoveryPct: pct(count("PAID") + count("CLOSED"), withDue),
       };
     })
     .sort((a, b) => b.collected - a.collected || b.allocated - a.allocated);

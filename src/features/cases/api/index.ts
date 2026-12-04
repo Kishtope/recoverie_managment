@@ -1,7 +1,7 @@
 import { api } from "@/lib/axios";
 import { fetchFile } from "@/lib/download-file";
 import type { AutoAllocateInput, BulkReassignInput, ComplianceInput, DispositionFormInput, ReassignInput, SecondaryAgentInput, UpdateOverdueInput } from "../schemas";
-import type { AutoAllocateResult, BulkReassignResult, DispositionResult, LmsStatementResponse, LoanDetailResponse, LoanListQuery, LoanListResponse } from "../types";
+import type { AutoAllocateResult, BulkReassignResult, DispositionResult, LmsCustomerResponse, LmsStatementResponse, LoanDetailResponse, LoanListQuery, LoanListResponse } from "../types";
 
 // Fetches one page of loans the caller may see; "all" filters are left out of the query.
 export const getLoans = async (query: LoanListQuery) => {
@@ -66,3 +66,9 @@ export const autoAllocate = async (body: AutoAllocateInput) => {
 
 // Downloads an Excel file of every case matching the filters (the paging fields are dropped; the server exports all matches).
 export const downloadCases = (query: Omit<LoanListQuery, "page" | "pageSize">) => fetchFile("/loans/export", query, "cases.xlsx");
+
+// Fetches the case's customer as the LMS holds them (contact numbers, email, address).
+export const getLoanLmsCustomer = async (id: string) => {
+  const { data } = await api.get<LmsCustomerResponse>(`/loans/${id}/lms-customer`);
+  return data;
+};

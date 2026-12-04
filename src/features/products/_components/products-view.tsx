@@ -16,7 +16,7 @@ import { getProductColumns } from "./products-table";
 
 /**
  * @component ProductsView
- * @description Admin page listing the loan product types (PPL, DPL, NPL...). Add, edit and activate / deactivate; the list is short, so it is one table with no search or paging.
+ * @description Admin page listing the loan product types (DCL, DPL, CDL...). Add, edit and activate / deactivate; the list is short, so it is one table with no search or paging.
  */
 export const ProductsView = () => {
   const { data, isPending, isError, error } = useGetProducts(true);

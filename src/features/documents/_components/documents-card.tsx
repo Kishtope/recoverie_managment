@@ -1,11 +1,11 @@
 "use client";
 
 import { useRef } from "react";
+import { LoadingView } from "@/components/entity-components/loading-view";
 import { DownloadIcon, FileIcon, FileImageIcon, FileTextIcon, PaperclipIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { format } from "date-fns";
 import { Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentDescription, AttachmentGroup, AttachmentMedia, AttachmentTitle } from "@/components/ui/attachment";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { DOCUMENT_TYPES, fileExtension } from "@/lib/document-types";
 import { getErrorMessage } from "@/lib/get-error-message";
@@ -61,7 +61,7 @@ export const DocumentsCard = ({ loanId, className }: { loanId: string; className
       </div>
 
       {isPending ? (
-        <Skeleton className="h-14 w-full" />
+        <LoadingView message="Loading documents…" className="py-4" />
       ) : isError ? (
         <p className="text-sm text-destructive">{getErrorMessage(error, "Couldn't load documents.")}</p>
       ) : data.length === 0 ? (
@@ -69,7 +69,7 @@ export const DocumentsCard = ({ loanId, className }: { loanId: string; className
       ) : (
         <AttachmentGroup className="flex-col items-stretch">
           {data.map((d: DocumentItem) => (
-            <Attachment key={d.id} size="sm" className="w-full">
+            <Attachment key={d.id} size="sm" className="w-full rounded-md">
               <AttachmentMedia>
                 <DocIcon name={d.fileName} />
               </AttachmentMedia>
@@ -81,11 +81,11 @@ export const DocumentsCard = ({ loanId, className }: { loanId: string; className
                 </AttachmentDescription>
               </AttachmentContent>
               <AttachmentActions>
-                <AttachmentAction aria-label={`Download ${d.fileName}`} disabled={download.isPending && download.variables?.id === d.id} onClick={() => download.mutate({ id: d.id, fileName: d.fileName })}>
+                <AttachmentAction className="rounded-sm" aria-label={`Download ${d.fileName}`} disabled={download.isPending && download.variables?.id === d.id} onClick={() => download.mutate({ id: d.id, fileName: d.fileName })}>
                   {download.isPending && download.variables?.id === d.id ? <Spinner /> : <DownloadIcon />}
                 </AttachmentAction>
                 {d.canDelete && (
-                  <AttachmentAction aria-label={`Delete ${d.fileName}`} disabled={remove.isPending && remove.variables?.id === d.id} onClick={() => remove.mutate({ id: d.id, loanId, fileName: d.fileName })}>
+                  <AttachmentAction className="rounded-sm" aria-label={`Delete ${d.fileName}`} disabled={remove.isPending && remove.variables?.id === d.id} onClick={() => remove.mutate({ id: d.id, loanId, fileName: d.fileName })}>
                     {remove.isPending && remove.variables?.id === d.id ? <Spinner /> : <Trash2Icon />}
                   </AttachmentAction>
                 )}

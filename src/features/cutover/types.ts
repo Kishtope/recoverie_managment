@@ -6,7 +6,7 @@ export type { ReadinessSummary, StaffMatch };
 export type CutoverUser = {
   id: string;
   name: string;
-  role: "ADMIN" | "MANAGER" | "AGENCY_OWNER" | "AGENT" | "CALLER";
+  role: "ADMIN" | "MANAGER" | "AGENCY_OWNER" | "AGENT" | "CALLER" | "FIELD_AGENT";
   email: string | null;
   mobile: string | null;
   activeCases: number;

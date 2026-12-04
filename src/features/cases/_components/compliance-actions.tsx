@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { PhoneOffIcon, PhoneIcon, ShieldCheckIcon } from "lucide-react";
 import {
   AlertDialog,
@@ -12,7 +12,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import type { ComplianceInput } from "../schemas";
 import { useUpdateCompliance } from "../hooks/use-update-compliance";
@@ -28,27 +28,39 @@ const CONFIRM: Record<ComplianceInput["action"], { title: string; description: s
 /**
  * @component ComplianceActions
  * @description Manager / Admin controls on a case: resolve a dispute and set or clear the customer's do-not-call flag, each behind a confirmation.
- * @param loan The case being shown; the buttons that do not apply to its state are hidden.
+ * The confirm dialog lives here (outside the menu, which unmounts on close); the menu items are handed to `children` to place inside a dropdown.
+ * @param loan The case being shown; the items that do not apply to its state are hidden.
+ * @param children Render prop receiving the menu items (null when nothing applies).
  */
-export const ComplianceActions = ({ loan }: { loan: LoanDetail }) => {
+export const ComplianceActions = ({ loan, children }: { loan: LoanDetail; children: (items: ReactNode) => ReactNode }) => {
   const { mutate, isPending } = useUpdateCompliance();
   // The action waiting for the user's confirmation, if any.
   const [pending, setPending] = useState<ComplianceInput["action"] | null>(null);
 
   if (!loan.canManageCompliance || loan.status === "CLOSED") return null;
 
-  return (
+  const items = (
     <>
       {loan.escalatedAt && (
-        <Button variant="outline" size="lg" disabled={isPending} onClick={() => setPending("RESOLVE_DISPUTE")}>
-          {isPending ? <Spinner data-icon="inline-start" /> : <ShieldCheckIcon data-icon="inline-start" />}
+        <DropdownMenuItem disabled={isPending} onClick={() => setPending("RESOLVE_DISPUTE")}>
+          {isPending ? <Spinner /> : <ShieldCheckIcon />}
           Resolve dispute
-        </Button>
+        </DropdownMenuItem>
       )}
-      <Button variant="outline" size="lg" disabled={isPending} onClick={() => setPending(loan.doNotCall ? "CLEAR_DO_NOT_CALL" : "SET_DO_NOT_CALL")}>
-        {loan.doNotCall ? <PhoneIcon data-icon="inline-start" /> : <PhoneOffIcon data-icon="inline-start" />}
+      <DropdownMenuItem
+        variant={loan.doNotCall ? "default" : "destructive"}
+        disabled={isPending}
+        onClick={() => setPending(loan.doNotCall ? "CLEAR_DO_NOT_CALL" : "SET_DO_NOT_CALL")}
+      >
+        {loan.doNotCall ? <PhoneIcon /> : <PhoneOffIcon />}
         {loan.doNotCall ? "Clear do-not-call" : "Do not call"}
-      </Button>
+      </DropdownMenuItem>
+    </>
+  );
+
+  return (
+    <>
+      {children(items)}
 
       <AlertDialog open={!!pending} onOpenChange={(open) => !open && setPending(null)}>
         <AlertDialogContent>

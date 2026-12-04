@@ -13,4 +13,5 @@ export const userSelect = {
   reportsTo: { select: { id: true, name: true } },
   access: { select: { company: true, branch: true } },
   dpdBuckets: true,
+  products: { select: { id: true, code: true, name: true }, orderBy: { code: "asc" as const } },
 } satisfies Prisma.UserSelect;

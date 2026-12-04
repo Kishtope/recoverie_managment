@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { LoadingView } from "@/components/entity-components/loading-view";
 import Link from "next/link";
 import {
   ArrowRightIcon,
@@ -18,7 +19,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
-import { Skeleton } from "@/components/ui/skeleton";
 import { TargetProgress } from "@/components/target-progress";
 import { EntityContainer } from "@/components/entity-components/entity-container";
 import { EntityHeader } from "@/components/entity-components/entity-header";
@@ -86,21 +86,8 @@ const TargetRow = ({ done, of, label, pct }: { done: string; of: string; label: 
   </div>
 );
 
-// Placeholder shaped like the loaded page so nothing jumps when the numbers arrive.
-const DashboardSkeleton = () => (
-  <div className="flex flex-col gap-6">
-    <Skeleton className="h-44 rounded-card" />
-    <div className="grid gap-4 md:grid-cols-3">
-      {Array.from({ length: 3 }, (_, i) => (
-        <Skeleton key={i} className="h-28 rounded-card" />
-      ))}
-    </div>
-    <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
-      <Skeleton className="h-56 rounded-card" />
-      <Skeleton className="h-56 rounded-card" />
-    </div>
-  </div>
-);
+// Loader (icon + text) shown while the dashboard numbers arrive.
+const DashboardSkeleton = () => <LoadingView message="Loading your dashboard…" className="min-h-72" />;
 
 // The loaded dashboard.
 const DashboardBody = ({ data }: { data: AgentDashboardData }) => {

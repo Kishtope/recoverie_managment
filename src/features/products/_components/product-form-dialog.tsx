@@ -16,7 +16,7 @@ const toValues = (p: ProductItem | null) => ({ code: p?.code ?? "", name: p?.nam
 
 /**
  * @component ProductFormDialog
- * @description Admin form that adds a loan product type (PPL, DPL, NPL...) or edits one. The code is fixed once created because imports refer to it.
+ * @description Admin form that adds a loan product type (DCL, DPL, CDL...) or edits one. The code is fixed once created because imports refer to it.
  * @param product The product being edited, or null to add a new one.
  */
 export const ProductFormDialog = ({ open, onOpenChange, product }: { open: boolean; onOpenChange: (open: boolean) => void; product: ProductItem | null }) => {
@@ -57,7 +57,7 @@ export const ProductFormDialog = ({ open, onOpenChange, product }: { open: boole
       open={open}
       onOpenChange={onOpenChange}
       title={product ? "Edit product" : "New product"}
-      description="Products group loans (for example PPL, DPL, NPL). Set one on a case, in bulk, or with a product code column in an import, then filter the Cases list by it."
+      description="Products group loans (for example DCL, DPL, CDL). Set one on a case, in bulk, or with a product code column in an import, then filter the Cases list by it."
       footer={
         <>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
@@ -76,7 +76,7 @@ export const ProductFormDialog = ({ open, onOpenChange, product }: { open: boole
             <FieldLegend>Product</FieldLegend>
             <Field data-invalid={!!errors.code}>
               <FieldLabel htmlFor="product-code">Code</FieldLabel>
-              <Input id="product-code" value={values.code} disabled={!!product} onChange={(e) => setValues((v) => ({ ...v, code: e.target.value.toUpperCase() }))} placeholder="PPL" aria-invalid={!!errors.code} />
+              <Input id="product-code" value={values.code} disabled={!!product} onChange={(e) => setValues((v) => ({ ...v, code: e.target.value.toUpperCase() }))} placeholder="DCL" aria-invalid={!!errors.code} />
               {errors.code ? <FieldError>{errors.code}</FieldError> : product ? <FieldDescription>The code can't be changed after it is created.</FieldDescription> : null}
             </Field>
             <Field data-invalid={!!errors.name}>

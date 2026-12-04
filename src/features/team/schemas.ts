@@ -20,6 +20,8 @@ const base = z.object({
   access: z.array(access).default([]),
   // DPD buckets this user is given cases from; empty = every bucket.
   dpdBuckets: z.array(z.enum(TEAM_DPD_BUCKETS)).default([]),
+  // Products this user is given cases for; empty = every product.
+  productIds: z.array(z.string()).default([]),
 });
 
 // Everyone except an Admin must report to someone.

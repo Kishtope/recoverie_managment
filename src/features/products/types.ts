@@ -1,4 +1,4 @@
-// A loan product type (PPL, DPL, NPL...) as the API returns it.
+// A loan product type (DCL, DPL, CDL...) as the API returns it.
 export type ProductItem = {
   id: string;
   code: string;

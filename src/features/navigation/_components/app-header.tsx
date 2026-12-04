@@ -1,15 +1,17 @@
 "use client";
 
 import { Fragment } from "react";
+import { Spinner } from "@/components/ui/spinner";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { format } from "date-fns";
+import { useQuery } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useMe } from "@/features/auth/hooks/use-me";
+import { getLoan } from "@/features/cases/api";
 import { NotificationBell } from "@/features/notifications/_components/notification-bell";
 import { ROLE_LABELS, isWorkerRole } from "@/lib/constants";
 
@@ -30,7 +32,8 @@ const SECTION_TITLES: Record<string, string> = {
 type Crumb = { label: string; href?: string };
 
 // Builds the breadcrumb trail from the pathname: Dashboard > Module > Details (the last crumb is the current page, so it has no link).
-const getCrumbs = (pathname: string, isAgent: boolean): Crumb[] => {
+// `detailLabel` replaces "Details" once the record's name is known (the customer name on a case page).
+const getCrumbs = (pathname: string, isAgent: boolean, detailLabel?: string): Crumb[] => {
   let [section, id] = pathname.split("/").filter(Boolean);
   if (!section) return [{ label: "Dashboard" }];
   if (section === "account" && id === "password") return [{ label: "Dashboard", href: "/" }, { label: "Change password" }];
@@ -40,7 +43,7 @@ const getCrumbs = (pathname: string, isAgent: boolean): Crumb[] => {
   const sectionLabel = section === "cases" && isAgent ? "My cases" : section === "calls" && isAgent ? "My calls" : (SECTION_TITLES[section] ?? section.charAt(0).toUpperCase() + section.slice(1));
   const trail: Crumb[] = [{ label: "Dashboard", href: "/" }];
   if (id) {
-    trail.push({ label: sectionLabel, href: `/${section}` }, { label: "Details" });
+    trail.push({ label: sectionLabel, href: `/${section}` }, { label: detailLabel ?? "Details" });
   } else {
     trail.push({ label: sectionLabel });
   }
@@ -55,7 +58,11 @@ const getCrumbs = (pathname: string, isAgent: boolean): Crumb[] => {
 export const AppHeader = () => {
   const pathname = usePathname();
   const { data: me, isPending } = useMe();
-  const crumbs = getCrumbs(pathname, isWorkerRole(me?.role));
+  // On a case page the last crumb shows the customer's name; same query key as the page itself, so no extra request.
+  const [firstSegment, secondSegment] = pathname.split("/").filter(Boolean);
+  const caseId = firstSegment === "cases" ? secondSegment : undefined;
+  const { data: caseData } = useQuery({ queryFn: () => getLoan(caseId as string), queryKey: ["get-loan", caseId], enabled: !!caseId });
+  const crumbs = getCrumbs(pathname, isWorkerRole(me?.role), caseData?.customer.name);
 
   return (
     <header className="sticky top-0 z-50 flex h-14 shrink-0 items-center gap-3 border-b border-border bg-background/90 px-4 backdrop-blur supports-backdrop-filter:bg-background/70">
@@ -67,7 +74,7 @@ export const AppHeader = () => {
           {crumbs.map((crumb, index) => {
             const isLast = index === crumbs.length - 1;
             return (
-              <Fragment key={crumb.label}>
+              <Fragment key={`${index}-${crumb.label}`}>
                 {index > 0 && <BreadcrumbSeparator />}
                 <BreadcrumbItem className="min-w-0 items-center">
                   {isLast || !crumb.href ? (
@@ -88,7 +95,7 @@ export const AppHeader = () => {
 
       <div className="hidden shrink-0 items-center gap-3 sm:flex">
         <span className="text-sm text-muted-foreground">{format(new Date(), "EEE, dd MMM yyyy")}</span>
-        {isPending ? <Skeleton className="h-6 w-20 rounded-full" /> : me && <Badge variant="secondary">{ROLE_LABELS[me.role]}</Badge>}
+        {isPending ? <Badge variant="secondary"><Spinner data-icon="inline-start" />Loading…</Badge> : me && <Badge variant="secondary">{ROLE_LABELS[me.role]}</Badge>}
       </div>
     </header>
   );

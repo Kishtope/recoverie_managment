@@ -15,7 +15,7 @@ export const PATCH = async (req: Request, ctx: { params: Promise<{ id: string }>
 
   const parsed = updateUserSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
-  const { password, access, mobile, agencyId, reportsToId, ...rest } = parsed.data;
+  const { password, access, mobile, agencyId, reportsToId, productIds, ...rest } = parsed.data;
 
   const existing = await prisma.user.findUnique({ where: { id }, select: { role: true, status: true } });
   if (!existing) return NextResponse.json({ error: "User not found" }, { status: 404 });
@@ -34,6 +34,7 @@ export const PATCH = async (req: Request, ctx: { params: Promise<{ id: string }>
         reportsToId: reportsToId || null,
         ...(password ? { passwordHash: await hashPassword(password) } : {}),
         access: { deleteMany: {}, create: access },
+        products: { set: productIds.map((id) => ({ id })) },
       },
       select: userSelect,
     });

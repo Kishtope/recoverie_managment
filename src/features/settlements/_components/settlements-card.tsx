@@ -5,7 +5,7 @@ import { format } from "date-fns";
 import { BadgePercentIcon, CheckIcon, FileTextIcon, XIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatInr } from "@/lib/format";
 import type { LetterContext } from "@/lib/settlement-letter";
 import { cn } from "@/lib/utils";
@@ -86,28 +86,30 @@ export const SettlementsCard = ({
   if (settlements.length === 0 && !canRequest && !requestBlock) return null;
 
   return (
-    <Card className={cn(className)}>
-      <CardHeader>
-        <CardTitle>Settlement</CardTitle>
-        <CardDescription>A one-time offer: the customer pays less than the overdue amount and the rest is waived. Shows this customer&apos;s offers on all their loans.</CardDescription>
-        {(canRequest || requestBlock) && (
-          <CardAction>
-            <Button size="sm" variant="outline" disabled={!canRequest} title={requestBlock ?? undefined} onClick={() => setRequestOpen(true)}>
+    // Compact card (size="sm" = p-4) that is only as tall as its content; gap-2 keeps header, reason and offers close together.
+    <Card size="sm" className={cn("gap-2", className)}>
+      {/* Title and Request share one row; the description sits under both so it can use the full width instead of the column beside the button. */}
+      <CardHeader className="gap-1">
+        <div className="flex items-center justify-between gap-2">
+          <CardTitle>Settlement</CardTitle>
+          {(canRequest || requestBlock) && (
+            <Button size="sm" variant="outline" className="shrink-0" disabled={!canRequest} title={requestBlock ?? undefined} onClick={() => setRequestOpen(true)}>
               <BadgePercentIcon data-icon="inline-start" />
               Request
             </Button>
-          </CardAction>
-        )}
+          )}
+        </div>
+        <CardDescription className="text-xs">A one-time offer: the customer pays less than the overdue amount and the rest is waived. Shows this customer&apos;s offers on all their loans.</CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="gap-2">
         {/* A disabled Request button alone does not say why, so the reason is written out. */}
-        {!canRequest && requestBlock && <p className="pb-3 text-xs font-medium text-muted-foreground">{requestBlock}</p>}
+        {!canRequest && requestBlock && <p className="text-xs font-medium text-muted-foreground">{requestBlock}</p>}
         {settlements.length === 0 ? (
           <p className="text-sm text-muted-foreground">No settlement requested on this case.</p>
         ) : (
           <ul className="flex flex-col divide-y divide-border">
             {settlements.map((s) => (
-              <li key={s.id} className="flex flex-col gap-2 py-3 text-sm first:pt-0 last:pb-0">
+              <li key={s.id} className="flex flex-col gap-1.5 py-2 text-sm first:pt-0 last:pb-0">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-medium">
                     Pays {formatInr(s.requestedAmount)} · waives {formatInr(s.waiverAmount)} ({s.waiverPct}%)

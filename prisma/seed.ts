@@ -16,9 +16,9 @@ const PASSWORD = process.env.SEED_USER_PASSWORD || "ChangeMe123!";
 
 // The loan product types the Cases filter and the Products page start with; an Admin can add more.
 const PRODUCTS = [
-  { code: "PPL", name: "PPL" },
+  { code: "DCL", name: "DCL" },
   { code: "DPL", name: "DPL" },
-  { code: "NPL", name: "NPL" },
+  { code: "CDL", name: "CDL" },
 ];
 
 const main = async () => {
@@ -27,7 +27,7 @@ const main = async () => {
   const upsert = async (
     email: string,
     name: string,
-    role: "ADMIN" | "MANAGER" | "AGENCY_OWNER" | "AGENT" | "CALLER",
+    role: "ADMIN" | "MANAGER" | "AGENCY_OWNER" | "AGENT" | "CALLER" | "FIELD_AGENT",
     extra: { reportsToId?: string; agencyId?: string; mobile?: string; access: [("AF" | "BLD" | "MF" | "MMPL"), string][] },
   ) => {
     const { access, ...rest } = extra;
@@ -59,6 +59,8 @@ const main = async () => {
   const agent3 = await upsert("field1@example.com", "Farah Agent", "AGENT", { reportsToId: manager.id, mobile: "9000000005", access: [["AF", "Khairlanji"]] });
   // A telecaller (CALLER role) so the new role can be tried straight away; holds no cases until Admin allocates some.
   await upsert("caller1@example.com", "Chitra Caller", "CALLER", { reportsToId: manager.id, mobile: "9000000096", access: [["AF", "Balaghat"]] });
+  // A field agent (FIELD_AGENT role) who visits customers at their address; gets visits when a manager assigns them.
+  await upsert("fieldagent@example.com", "Fiona Field", "FIELD_AGENT", { reportsToId: manager.id, mobile: "9000000097", access: [["AF", "Balaghat"]] });
   // Sample cases so the Cases page is not empty in dev: 12 loans, the first 9 allocated (3 each), the rest unassigned.
   const companyBranch: ["AF" | "BLD", string][] = [["AF", "Balaghat"], ["BLD", "Mandla"], ["AF", "Khairlanji"]];
   const holders = [

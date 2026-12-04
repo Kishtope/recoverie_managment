@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { LoadingView } from "@/components/entity-components/loading-view";
 import { format, parse } from "date-fns";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { formatInr } from "@/lib/format";
 import { getErrorMessage } from "@/lib/get-error-message";
 import { useGetReceipt } from "../hooks/use-get-receipt";
@@ -66,7 +66,7 @@ export const ReceiptDialog = ({ paymentId, onClose }: { paymentId: string | null
     >
       <div className="pb-4">
         {isPending ? (
-          <Skeleton className="h-40 w-full" />
+          <LoadingView message="Loading receipt…" className="min-h-40" />
         ) : isError ? (
           <p className="text-sm text-destructive">{getErrorMessage(error, "Couldn't load the receipt.")}</p>
         ) : (

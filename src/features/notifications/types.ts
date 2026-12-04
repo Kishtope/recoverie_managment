@@ -6,7 +6,8 @@ export type NotificationType =
   | "SETTLEMENT_APPROVED"
   | "SETTLEMENT_REJECTED"
   | "SETTLEMENT_EXPIRING"
-  | "SETTLEMENT_COMPLETED";
+  | "SETTLEMENT_COMPLETED"
+  | "FIELD_VISIT_ASSIGNED";
 
 // One notification as the bell shows it; the customer and agreement come from the loan it is about.
 export type NotificationItem = {

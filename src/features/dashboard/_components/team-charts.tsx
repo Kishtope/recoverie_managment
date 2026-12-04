@@ -1,10 +1,10 @@
 "use client";
 
 import { format, parse } from "date-fns";
+import { LoadingView } from "@/components/entity-components/loading-view";
 import { Bar, BarChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "recharts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
-import { Skeleton } from "@/components/ui/skeleton";
 import { OUTCOME_LABELS, type OUTCOMES } from "@/lib/constants";
 import { DPD_BUCKET_LABELS, type DpdBucket } from "@/lib/dpd-bucket";
 import { formatInr } from "@/lib/format";
@@ -40,11 +40,7 @@ export const TeamCharts = ({ filters }: { filters: TeamFilters }) => {
 
   if (isPending) {
     return (
-      <div className="grid gap-4 lg:grid-cols-2">
-        {Array.from({ length: 3 }, (_, i) => (
-          <Skeleton key={i} className={i === 0 ? "h-80 rounded-card lg:col-span-2" : "h-72 rounded-card"} />
-        ))}
-      </div>
+      <LoadingView message="Loading charts…" className="min-h-72" />
     );
   }
   if (isError) return <p className="text-sm text-destructive">{getErrorMessage(error, "Couldn't load the charts.")}</p>;

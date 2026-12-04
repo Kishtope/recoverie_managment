@@ -11,6 +11,7 @@ import { PasswordGeneratorInput } from "@/components/password-generator-input";
 import { Spinner } from "@/components/ui/spinner";
 import { BRANCHES, COMPANIES, ROLES, ROLE_LABELS } from "@/lib/constants";
 import { DPD_BUCKET_LABELS, parseBuckets, TEAM_DPD_BUCKETS } from "@/lib/dpd-bucket";
+import { useGetProducts } from "@/features/products/hooks/use-products";
 import { createUserSchema, updateUserSchema } from "../schemas";
 import { useCreateUser, useUpdateUser } from "../hooks/use-user-mutations";
 import { useTeamOptions } from "../hooks/use-team-options";
@@ -42,6 +43,10 @@ export const TeamFormDialog = ({
   const [access, setAccess] = useState<Set<string>>(new Set(user?.access.map(key)));
   // DPD buckets ticked in the form (empty = every bucket).
   const [buckets, setBuckets] = useState<string[]>(parseBuckets(user?.dpdBuckets));
+  // Product ids ticked in the form (empty = every product).
+  const [productIds, setProductIds] = useState<string[]>(user?.products.map((p) => p.id) ?? []);
+  // Active and inactive products, so an already-assigned inactive product stays selectable and is not dropped on save.
+  const { data: products } = useGetProducts(true);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   // Replaces one company's ticked branches, leaving the other companies' grants untouched.
@@ -66,6 +71,7 @@ export const TeamFormDialog = ({
       reportsToId: String(f.get("reportsToId") ?? ""),
       status: user?.status ?? "ACTIVE",
       dpdBuckets: buckets,
+      productIds,
       access: [...access].map((k) => {
         const [company, branch] = k.split("|");
         return { company, branch };
@@ -199,6 +205,25 @@ export const TeamFormDialog = ({
                 options={TEAM_DPD_BUCKETS.map((b) => ({ value: b, label: DPD_BUCKET_LABELS[b] }))}
                 placeholder="All buckets"
                 emptyLabel="No bucket matches"
+              />
+            </Field>
+          </FieldSet>
+
+          <FieldSet>
+            <FieldLegend>Products</FieldLegend>
+            <FieldDescription>Only for agents and callers: cases are allocated to them only for these products. Leave empty for every product.</FieldDescription>
+            <Field>
+              <MultiCombobox
+                id="products"
+                value={productIds}
+                onChange={setProductIds}
+                options={[
+                  ...(products ?? []).map((p) => ({ value: p.id, label: `${p.code} · ${p.name}` })),
+                  // Assigned products missing from the list (e.g. still loading) are kept as options.
+                  ...(user?.products ?? []).filter((p) => !(products ?? []).some((x) => x.id === p.id)).map((p) => ({ value: p.id, label: `${p.code} · ${p.name}` })),
+                ]}
+                placeholder="All products"
+                emptyLabel="No product matches"
               />
             </Field>
           </FieldSet>

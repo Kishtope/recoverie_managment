@@ -1,16 +1,12 @@
 "use client";
 
 import type { ReactNode } from "react";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { format, parse } from "date-fns";
-import { PhoneIcon, TriangleAlertIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { StartCallInput } from "@/features/calls/types";
-import { useStartCall } from "@/features/calls/hooks/use-start-call";
 import { cn } from "@/lib/utils";
-import type { LoanDetail } from "../types";
+import type { LmsCustomerResponse, LoanDetail } from "../types";
 import { CopyButton } from "./copy-button";
 
 // True when a value carries real information (not empty, null or a bare dash from an import).
@@ -27,22 +23,6 @@ const Row = ({ label, children, action }: { label: string; children: ReactNode; 
   </div>
 );
 
-// Calls one of the customer's numbers through the dialler; the server looks up the real number from the slot.
-const DialButton = ({ loanId, slot, label, canCall }: { loanId: string; slot: StartCallInput["numberSlot"]; label: string; canCall: boolean }) => {
-  const { mutate, isPending, variables } = useStartCall();
-  const busy = isPending && variables?.numberSlot === slot;
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={<Button size="icon-sm" variant="outline" aria-label={`Call ${label}`} disabled={!canCall || isPending} onClick={() => mutate({ loanId, numberSlot: slot })} />}
-      >
-        {busy ? <Spinner /> : <PhoneIcon />}
-      </TooltipTrigger>
-      <TooltipContent>{canCall ? `Call ${label}` : "Calling is not available right now"}</TooltipContent>
-    </Tooltip>
-  );
-};
-
 /**
  * @component CaseDetailsCard
  * @description Customer and contact panel (column 1 of the case page, and the "Customer" popover on medium screens). Numbers come with their own call button (only for the agent
@@ -50,14 +30,28 @@ const DialButton = ({ loanId, slot, label, canCall }: { loanId: string; slot: St
  * with the full value in a tooltip and copied on click, so it never wraps.
  * @param loan The case from the detail route.
  * @param showDisbursed Show the imported disbursal date; off when the LMS shows it in the Loan tab.
+ * @param lmsCustomer The customer as the LMS holds them (loaded in parallel with the case). Its numbers fill the contact block when our own file has none; its other details show under "From the LMS".
  */
-export const CaseDetailsCard = ({ loan, showDisbursed, className }: { loan: LoanDetail; showDisbursed: boolean; className?: string }) => {
+export const CaseDetailsCard = ({ loan, showDisbursed, lmsCustomer, className }: { loan: LoanDetail; showDisbursed: boolean; lmsCustomer?: UseQueryResult<LmsCustomerResponse>; className?: string }) => {
   const { customer, retailer } = loan;
   const place = [customer.landmark, customer.area, customer.state, customer.pin].filter(hasValue).join(" · ");
   const disbursed = hasValue(loan.disbursedOn) ? format(parse(loan.disbursedOn, "yyyy-MM-dd", new Date()), "dd MMM yyyy") : null;
   const references = customer.references.filter((r) => hasValue(r.name) || hasValue(r.mobile));
-  const extraPhones = customer.extraPhones.filter((ph) => hasValue(ph.mobile));
-  const hasPhone = hasValue(customer.mobilePrimary) || hasValue(customer.mobileAlt) || extraPhones.length > 0;
+  // The LMS's own record of this customer, once it has loaded.
+  const lms = lmsCustomer?.data?.customer;
+  // Details only the LMS has (or that ours lacks); each is hidden when empty.
+  const lmsRows = [
+    hasValue(lms?.fatherName) && <Row key="father" label="Father's name">{lms?.fatherName}</Row>,
+    hasValue(lms?.email) && !hasValue(customer.email) && <Row key="email" label="Email">{lms?.email}</Row>,
+    hasValue(lms?.address) && !hasValue(customer.address) && (
+      <Row key="address" label="Address">
+        {lms?.address}
+        {lms?.place && <span className="block text-xs font-normal text-muted-foreground">{lms.place}</span>}
+      </Row>
+    ),
+    hasValue(lms?.maskedPan) && !hasValue(customer.pan) && <Row key="pan" label="PAN"><span className="font-mono">{lms?.maskedPan}</span></Row>,
+    hasValue(lms?.customerCode) && <Row key="code" label="LMS customer code"><span className="font-mono">{lms?.customerCode}</span></Row>,
+  ].filter(Boolean);
   // KYC and home details from the customer file; each is hidden when empty. PAN arrives already masked.
   const profileRows = [
     hasValue(customer.dob) && <Row key="dob" label="Date of birth">{format(parse(customer.dob, "yyyy-MM-dd", new Date()), "dd MMM yyyy")}</Row>,
@@ -81,45 +75,20 @@ export const CaseDetailsCard = ({ loan, showDisbursed, className }: { loan: Loan
 
   return (
     <aside aria-label="Customer and contact" className={cn("flex min-w-0 flex-col gap-3", className)}>
-      <section className="flex flex-col gap-2">
-        <h2 className="text-sm">Contact</h2>
-        {hasPhone ? (
-          <dl className="flex flex-col gap-2">
-            {hasValue(customer.mobilePrimary) && (
-              <Row label="Mobile" action={loan.canAddOutcome && <DialButton loanId={loan.id} slot="primary" label="mobile" canCall={loan.canCall} />}>
-                <span className="tabular-nums">{customer.mobilePrimary}</span>
-              </Row>
-            )}
-            {hasValue(customer.mobileAlt) && (
-              <Row label="Alternate" action={loan.canAddOutcome && <DialButton loanId={loan.id} slot="alt" label="alternate number" canCall={loan.canCall} />}>
-                <span className="tabular-nums">{customer.mobileAlt}</span>
-              </Row>
-            )}
-            {extraPhones.map((ph) => (
-              <Row key={ph.id} label={hasValue(ph.label) ? ph.label : "Other number"} action={loan.canAddOutcome && <DialButton loanId={loan.id} slot={`extra:${ph.id}`} label={hasValue(ph.label) ? ph.label : "other number"} canCall={loan.canCall} />}>
-                <span className="tabular-nums">{ph.mobile}</span>
-              </Row>
-            ))}
-          </dl>
-        ) : (
-          <p className="flex items-start gap-2 rounded-[14px] bg-brand-peach px-3 py-2 text-[13px] font-medium">
-            <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-brand-ember" aria-hidden />
-            No phone number on file.
-          </p>
-        )}
-        {hasValue(customer.address) && (
+      {/* Phone numbers live in the case header now; only the address stays here. */}
+      {hasValue(customer.address) && (
+        <section className="flex flex-col gap-2">
           <dl>
             <Row label="Address">
               {customer.address}
               {place && <span className="block text-xs font-normal text-muted-foreground">{place}</span>}
             </Row>
           </dl>
-        )}
-      </section>
+        </section>
+      )}
 
       {profileRows.length > 0 && (
         <>
-          <Separator />
           <section className="flex flex-col gap-2">
             <h2 className="text-sm">Customer</h2>
             <dl className="flex flex-col gap-2">{profileRows}</dl>
@@ -140,6 +109,15 @@ export const CaseDetailsCard = ({ loan, showDisbursed, className }: { loan: Loan
                 </li>
               ))}
             </ul>
+          </section>
+        </>
+      )}
+
+      {lmsRows.length > 0 && (
+        <>
+          <section className="flex flex-col gap-2">
+            <h2 className="text-sm">From the LMS</h2>
+            <dl className="flex flex-col gap-2">{lmsRows}</dl>
           </section>
         </>
       )}

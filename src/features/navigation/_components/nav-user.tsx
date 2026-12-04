@@ -14,7 +14,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
 import { ROLE_LABELS } from "@/lib/constants";
 import { Spinner } from "@/components/ui/spinner";
 import { useMe } from "@/features/auth/hooks/use-me";
@@ -59,7 +58,7 @@ export const NavUser = () => {
     return (
       <SidebarMenu>
         <SidebarMenuItem>
-          <Skeleton className="h-12 w-full" />
+          <div className="flex h-12 items-center gap-2 px-2 text-sm text-muted-foreground"><Spinner />Loading account…</div>
         </SidebarMenuItem>
       </SidebarMenu>
     );

@@ -1,7 +1,8 @@
 "use client";
 
+import { useEffect, Suspense } from "react";
+import { useRouter } from "next/navigation";
 import { isWorkerRole } from "@/lib/constants";
-import { Suspense } from "react";
 import { LoadingView } from "@/components/entity-components/loading-view";
 import { useMe } from "@/features/auth/hooks/use-me";
 import { AgentDashboard } from "./agent-dashboard";
@@ -14,7 +15,12 @@ import { TeamDashboard } from "./team-dashboard";
  */
 export const HomeView = () => {
   const { data: me } = useMe();
-  if (!me) return <LoadingView message="Loading dashboard…" />;
+  const router = useRouter();
+  // A field agent has no dashboard: their home is the visit list.
+  useEffect(() => {
+    if (me?.role === "FIELD_AGENT") router.replace("/field-visits");
+  }, [me?.role, router]);
+  if (!me || me.role === "FIELD_AGENT") return <LoadingView message="Loading dashboard…" />;
   if (isWorkerRole(me.role)) return <AgentDashboard />;
   return (
     <Suspense fallback={<LoadingView message="Loading dashboard…" />}>

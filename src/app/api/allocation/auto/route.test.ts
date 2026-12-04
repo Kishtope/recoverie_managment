@@ -16,8 +16,8 @@ mock.module("@/lib/prisma", () => ({
   prisma: {
     user: {
       findMany: async () => [
-        { id: "a1", name: "Asha", agencyId: null, access: [], _count: { allocations: 0 } },
-        { id: "a2", name: "Ravi", agencyId: null, access: [], _count: { allocations: 0 } },
+        { id: "a1", name: "Asha", agencyId: null, access: [], products: [], _count: { allocations: 0 } },
+        { id: "a2", name: "Ravi", agencyId: null, access: [], products: [], _count: { allocations: 0 } },
       ],
     },
     loan: {

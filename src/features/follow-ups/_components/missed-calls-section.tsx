@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { LoadingView } from "@/components/entity-components/loading-view";
 import { format } from "date-fns";
 import { PhoneIncomingIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useGetCalls } from "@/features/calls/hooks/use-get-calls";
 import type { CallItem } from "@/features/calls/types";
 import { formatInr } from "@/lib/format";
@@ -55,7 +55,7 @@ export const MissedCallsSection = () => {
       </CardHeader>
       <CardContent>
         {isPending ? (
-          <Skeleton className="h-16 w-full" />
+          <LoadingView message="Loading missed calls…" className="py-4" />
         ) : isError ? (
           <p className="text-sm text-destructive">{getErrorMessage(error, "Couldn't load missed calls.")}</p>
         ) : data.items.length === 0 ? (

@@ -3,6 +3,7 @@ import { logAudit } from "@/lib/audit";
 import { loanScopeWhere, requireUser, userScopeWhere } from "@/lib/auth";
 import { todayIst } from "@/lib/dates";
 import { agentTakesBucket, parseBuckets } from "@/lib/dpd-bucket";
+import { agentTakesProduct } from "@/lib/product-fit";
 import { notify } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
 import { secondaryAgentSchema } from "@/features/cases/schemas";
@@ -21,7 +22,7 @@ export const PATCH = async (req: Request, ctx: { params: Promise<{ id: string }>
 
   const loan = await prisma.loan.findFirst({
     where: { AND: [{ id }, loanScopeWhere(auth.user)] },
-    select: { status: true, dpd: true, secondaryAgentId: true, allocations: { where: { active: true }, take: 1, select: { agentId: true } } },
+    select: { status: true, dpd: true, productId: true, secondaryAgentId: true, allocations: { where: { active: true }, take: 1, select: { agentId: true } } },
   });
   if (!loan) return NextResponse.json({ error: "Case not found" }, { status: 404 });
   if (loan.status === "CLOSED") return NextResponse.json({ error: "This loan is closed" }, { status: 409 });
@@ -30,10 +31,11 @@ export const PATCH = async (req: Request, ctx: { params: Promise<{ id: string }>
     if (loan.allocations[0]?.agentId === agentId) return NextResponse.json({ error: "This agent already holds the case" }, { status: 409 });
     const agent = await prisma.user.findFirst({
       where: { AND: [userScopeWhere(auth.user), { id: agentId, status: "ACTIVE", role: { in: ["AGENT", "CALLER"] } }] },
-      select: { id: true, name: true, dpdBuckets: true },
+      select: { id: true, name: true, dpdBuckets: true, products: { select: { id: true } } },
     });
     if (!agent) return NextResponse.json({ error: "Choose an agent inside your team" }, { status: 400 });
     if (!agentTakesBucket(parseBuckets(agent.dpdBuckets), loan.dpd)) return NextResponse.json({ error: `${agent.name} is not given cases in this DPD bucket` }, { status: 400 });
+    if (!agentTakesProduct(agent.products.map((x) => x.id), loan.productId)) return NextResponse.json({ error: `${agent.name} is not given cases of this product` }, { status: 400 });
   }
 
   await prisma.$transaction(async (tx) => {

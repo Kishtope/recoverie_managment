@@ -29,7 +29,7 @@ const maskReferences = (value: unknown) =>
 
 // One case with its customer and full outcome history. A case outside the caller's scope is a 404 (not 403) so its existence is not leaked.
 export const GET = async (_req: Request, ctx: { params: Promise<{ id: string }> }) => {
-  const auth = await requireUser(["ADMIN", "MANAGER", "AGENCY_OWNER", "AGENT", "CALLER"]);
+  const auth = await requireUser(["ADMIN", "MANAGER", "AGENCY_OWNER", "AGENT", "CALLER", "FIELD_AGENT"]);
   if ("error" in auth) return auth.error;
   const { id } = await ctx.params;
 
@@ -48,6 +48,8 @@ export const GET = async (_req: Request, ctx: { params: Promise<{ id: string }> 
 
   const holder = l.allocations[0]?.agent ?? null;
   const agent = holder ? { id: holder.id, name: holder.name } : null;
+  // Admin, Manager and Agency owner supervise; a field agent only reads the case they were sent to (they record what happened on the visit, not here).
+  const supervisor = !isWorkerRole(auth.user.role) && auth.user.role !== "FIELD_AGENT";
   const canAddOutcome = isWorkerRole(auth.user.role) && (agent?.id === auth.user.id || l.secondaryAgentId === auth.user.id) && l.status === "ACTIVE";
 
   // Calls on this case (newest first; numbers are already masked). Everyone who can see the case sees its calls.
@@ -120,9 +122,9 @@ export const GET = async (_req: Request, ctx: { params: Promise<{ id: string }> 
     canSetProduct: (auth.user.role === "ADMIN" || auth.user.role === "MANAGER") && l.status === "ACTIVE",
     payments: l.payments.map((p) => ({ id: p.id, amount: p.amount.toNumber(), paidOn: fromDbDate(p.paidOn) as string, mode: p.mode, receiptNo: p.receiptNo, source: p.source === "MANUAL" ? ("MANUAL" as const) : ("IMPORT" as const) })),
     ...settlementDetail,
-    canRecordPayment: l.status === "ACTIVE" && (canAddOutcome || !isWorkerRole(auth.user.role)),
+    canRecordPayment: l.status === "ACTIVE" && (canAddOutcome || supervisor),
     partPayment: openPlan ? toPartPaymentItem(openPlan, planPaid.get(openPlan.id) ?? 0, today) : null,
-    canManageCompliance: !isWorkerRole(auth.user.role),
+    canManageCompliance: supervisor,
     customer: {
       name: l.customer.name,
       mobilePrimary: maskMobile(l.customer.mobilePrimary),
@@ -145,7 +147,7 @@ export const GET = async (_req: Request, ctx: { params: Promise<{ id: string }> 
     agent,
     secondaryAgent: l.secondaryAgent,
     canAddOutcome,
-    canReassign: !isWorkerRole(auth.user.role) && l.status === "ACTIVE",
+    canReassign: supervisor && l.status === "ACTIVE",
     canCall: canAddOutcome && callBlocked === null,
     callBlocked,
     currentCall,

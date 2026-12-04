@@ -1,12 +1,12 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { LoadingView } from "@/components/entity-components/loading-view";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { format } from "date-fns";
 import { RefreshCwIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getErrorMessage } from "@/lib/get-error-message";
@@ -32,11 +32,7 @@ export const LoanStatementCard = ({ lms, imported, questions, className }: { lms
 
   // What the LMS tabs show when there is no statement to render.
   const lmsState = isPending ? (
-    <div className="flex flex-col gap-2" aria-busy="true">
-      {Array.from({ length: 6 }, (_, i) => (
-        <Skeleton key={i} className="h-7 w-full" />
-      ))}
-    </div>
+    <LoadingView message="Loading LMS statement…" className="min-h-40" />
   ) : isError ? (
     <p className={cn("text-sm", notFound ? "text-muted-foreground" : "text-destructive")}>
       {notFound ? "This loan is not in the LMS." : getErrorMessage(error, "Couldn't load the LMS statement.")}{" "}
@@ -50,7 +46,7 @@ export const LoanStatementCard = ({ lms, imported, questions, className }: { lms
 
   return (
     <section aria-label="Loan and EMIs" className={cn("flex min-h-0 min-w-0 flex-col gap-2 rounded-card border border-border bg-card p-3", className)}>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base">Loan &amp; EMIs</h2>
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
           {data && <span className="tabular-nums">updated {format(new Date(data.fetchedAt), "h:mm a")}</span>}
@@ -61,7 +57,7 @@ export const LoanStatementCard = ({ lms, imported, questions, className }: { lms
         </div>
       </div>
 
-      <Tabs defaultValue="emis" className="min-h-0 flex-1 gap-2">
+      <Tabs defaultValue="emis" className="min-h-0 min-w-0 flex-1 gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border">
           <TabsList variant="line" className="h-auto justify-start gap-x-1">
             <TabsTrigger value="emis" className="flex-none">

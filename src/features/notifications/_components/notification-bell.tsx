@@ -32,6 +32,8 @@ const messageOf = (n: NotificationItem) => {
       return `Settlement offer expires in 2 days: ${who}`;
     case "SETTLEMENT_COMPLETED":
       return `Settlement paid in full: ${who}`;
+    case "FIELD_VISIT_ASSIGNED":
+      return `Field visit assigned to you: ${who}`;
   }
 };
 

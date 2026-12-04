@@ -67,6 +67,31 @@ export const getLmsLoanByFinanceId = async (financeId: number): Promise<unknown>
   return body;
 };
 
+// Fetches one customer's profile from the LMS (name, mobile numbers, email, address) by LMS customer id. Server only. Returns the raw LMS JSON;
+// lib/lms/map-customer.ts turns it into what the UI needs.
+export const getLmsCustomerById = async (customerId: number): Promise<unknown> => {
+  const { baseUrl, authorization } = lmsConfig();
+
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl}/api/Customer/GetCustomerSearch?CustomerId=${encodeURIComponent(String(customerId))}`, {
+      headers: { Authorization: authorization, Accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch {
+    throw new LmsError("UNAVAILABLE", "The LMS did not respond");
+  }
+
+  if (res.status === 401 || res.status === 403) throw new LmsError("AUTH", "The LMS rejected our credentials");
+  if (res.status === 404) throw new LmsError("NOT_FOUND", "Customer not found in the LMS");
+  if (!res.ok) throw new LmsError("UNAVAILABLE", `The LMS returned ${res.status}`);
+
+  const body: unknown = await res.json().catch(() => null);
+  if (!body || typeof body !== "object" || !("CustomerId" in body)) throw new LmsError("NOT_FOUND", "Customer not found in the LMS");
+  return body;
+};
+
 // What we read from a Customer Dedupe answer: the customer's loans, each with its LMS finance id and status.
 type DedupeAnswer = { status?: string; financeDetails?: { financeId?: number; financeStatus?: string }[] };
 

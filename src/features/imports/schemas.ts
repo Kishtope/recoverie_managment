@@ -79,7 +79,7 @@ export const loanRowSchema = z.object({
   agreementDate: parsed(parseHubDate, "is not a valid date (use dd-mm-yyyy)"),
   brand: text,
   productName: text,
-  // The product type (PPL, DPL, NPL...) by its Products code; the import turns it into the loan's product.
+  // The product type (DCL, DPL, CDL...) by its Products code; the import turns it into the loan's product.
   productCode: text,
   lockStatus: text,
   lockStatusAt: text,

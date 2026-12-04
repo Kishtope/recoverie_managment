@@ -34,14 +34,15 @@ mock.module("@/lib/prisma", () => ({
       update: async ({ data }: { data: Record<string, unknown> }) => (updates.push(data), {}),
       delete: async () => ({}),
     },
-    loan: { findMany: async () => [] },
+    loan: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
     $transaction: async (arg: unknown) => {
       if (failTransactions) throw new Error("db down");
       // Interactive form: a batch save (loans/customers) or the final "mark DONE and make this report active" step.
       const tx = {
         loan: { findMany: async () => [], create: async () => ({ id: "l" }), update: async () => ({}) },
         customer: { create: async () => ({ id: "c" }), update: async () => ({}) },
-        loanInstallment: { deleteMany: async () => ({}), createMany: async () => ({}) },
+        loanInstallment: { findMany: async () => [], deleteMany: async () => ({}), createMany: async () => ({}) },
+        payment: { createMany: async () => ({}) },
         emiSyncRun: { updateMany: async (a: { data: Record<string, unknown> }) => ((activated ||= a.data.status === "DONE"), { count: 1 }) },
       };
       return (arg as (t: typeof tx) => Promise<unknown>)(tx);

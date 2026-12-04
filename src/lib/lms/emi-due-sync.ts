@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
-import { toDbDate, todayIst } from "@/lib/dates";
+import { addDays, toDbDate, todayIst } from "@/lib/dates";
 import { chunk } from "@/lib/imports/shared";
 import { getEmiDueReport, requestEmiDueReport, type EmiDueRow } from "./emi-report";
 import { LmsError } from "./errors";
@@ -68,6 +68,33 @@ export const overdueFromSchedule = (schedule: { installmentNo: number; dueDate: 
   };
 };
 
+// Money that arrived between two syncs: for every installment present in both schedules whose paid amount went up, the rise is one payment
+// (paid on the LMS's payment date, or today when it gives none). Installments new to the schedule have no earlier figure, so they are not guessed at. Pure.
+export const paymentsBetweenSyncs = (
+  before: { installmentNo: number; paidAmount: number }[],
+  after: { installmentNo: number; paidAmount: number; paymentDate: Date | null }[],
+  today: string,
+) => {
+  const was = new Map(before.map((b) => [b.installmentNo, b.paidAmount]));
+  return after.flatMap((a) => {
+    const old = was.get(a.installmentNo);
+    if (old === undefined) return [];
+    const amount = Math.round((a.paidAmount - old) * 100) / 100;
+    return amount > 0 ? [{ installmentNo: a.installmentNo, amount, paidOn: a.paymentDate ?? toDbDate(today), totalPaid: a.paidAmount }] : [];
+  });
+};
+
+// Which Cases tab a loan belongs in after a sync, from what the LMS now says: nothing overdue -> CLOSED (the Closed tab); still overdue -> ACTIVE
+// (a loan that fell due again is reopened); some money arrived while a balance remains and no follow-up is set for a future day -> follow up tomorrow,
+// so a part-paying customer moves from Today to the Follow-up tab. Pure.
+export const caseStateAfterSync = (loan: { overdueAmount: number | null; nextFollowUpOn: Date | null }, paidSinceLastSync: boolean, today: string) => {
+  const cleared = loan.overdueAmount !== null && loan.overdueAmount <= 0;
+  const status = cleared ? ("CLOSED" as const) : ("ACTIVE" as const);
+  const behind = !loan.nextFollowUpOn || loan.nextFollowUpOn.getTime() <= toDbDate(today).getTime();
+  const nextFollowUpOn = !cleared && paidSinceLastSync && behind ? toDbDate(addDays(today, 1)) : undefined;
+  return { status, nextFollowUpOn };
+};
+
 // A report row turned into what we store, or null when it has no usable ids (counted as failed).
 export const parseRow = (row: EmiDueRow, today: string) => {
   const agreementNo = String(row?.AgreementNo ?? "").trim();
@@ -116,6 +143,7 @@ export const saveBatch = async (rows: EmiDueRow[], today: string, syncedAt: Date
       const existing = await tx.loan.findMany({ where: { agreementNo: { in: good.map((g) => g.agreementNo) } }, select: { id: true, agreementNo: true, customerId: true, rateCorrectedAt: true } });
       const byAgreement = new Map(existing.map((l) => [l.agreementNo, l]));
       const loanIds: string[] = [];
+      const createdIds = new Map<string, string>();
       const scheduleRows: { loanId: string; installmentNo: number; dueDate: Date; emiAmount: number; paymentStatus: string; paidAmount: number; pendingAmount: number; paymentDate: Date | null }[] = [];
 
       for (const g of good) {
@@ -143,10 +171,36 @@ export const saveBatch = async (rows: EmiDueRow[], today: string, syncedAt: Date
           const customer = await tx.customer.create({ data: { name: g.customerName }, select: { id: true } });
           const loan = await tx.loan.create({ data: { agreementNo: g.agreementNo, customerId: customer.id, ...fields }, select: { id: true } });
           loanId = loan.id;
+          createdIds.set(g.agreementNo, loan.id);
           result.created += 1;
         }
         loanIds.push(loanId);
         for (const s of g.installments) scheduleRows.push({ loanId, ...s });
+      }
+
+      // Yesterday's schedule is about to be replaced; what was paid on it since then becomes a Payment so collection covers the days between syncs.
+      const oldSchedule = await tx.loanInstallment.findMany({ where: { loanId: { in: loanIds } }, select: { loanId: true, installmentNo: true, paidAmount: true } });
+      const oldByLoan = Map.groupBy(oldSchedule, (r) => r.loanId);
+      const newByLoan = Map.groupBy(scheduleRows, (r) => r.loanId);
+      const syncPayments = loanIds.flatMap((loanId) =>
+        paymentsBetweenSyncs((oldByLoan.get(loanId) ?? []).map((r) => ({ installmentNo: r.installmentNo, paidAmount: r.paidAmount.toNumber() })), newByLoan.get(loanId) ?? [], today).map((p) => ({
+          loanId,
+          amount: p.amount,
+          paidOn: p.paidOn,
+          source: "LMS_SYNC",
+          dedupeKey: `lms|${loanId}|${p.installmentNo}|${p.totalPaid.toFixed(2)}`,
+        })),
+      );
+      if (syncPayments.length) await tx.payment.createMany({ data: syncPayments, skipDuplicates: true });
+
+      // Move each loan to the right Cases tab (Closed when cleared, Follow-up after a part payment).
+      const paidLoans = new Set(syncPayments.map((p) => p.loanId));
+      const followUps = new Map((await tx.loan.findMany({ where: { id: { in: loanIds } }, select: { id: true, nextFollowUpOn: true } })).map((l) => [l.id, l.nextFollowUpOn]));
+      for (const g of good) {
+        const id = byAgreement.get(g.agreementNo)?.id ?? createdIds.get(g.agreementNo);
+        if (!id) continue;
+        const next = caseStateAfterSync({ overdueAmount: g.overdueAmount, nextFollowUpOn: followUps.get(id) ?? null }, paidLoans.has(id), today);
+        await tx.loan.update({ where: { id }, data: { status: next.status, ...(next.nextFollowUpOn ? { nextFollowUpOn: next.nextFollowUpOn } : {}) } });
       }
 
       await tx.loanInstallment.deleteMany({ where: { loanId: { in: loanIds } } });
@@ -256,6 +310,8 @@ export const finishEmiDueSync = async (run: { id: string; triggeredBy: string; r
       await prisma.emiSyncRun.updateMany({ where: { id: run.id, status: "RUNNING" }, data: { status: "FAILED", error: `${totals.failedBatches} of ${totals.batches} ${BATCH_ERROR_SUFFIX}`, finishedAt: new Date() } });
       return;
     }
+    // Every batch saved: a loan that was in an earlier report but not in this one has nothing due any more, so it moves to the Closed tab.
+    await prisma.loan.updateMany({ where: { status: "ACTIVE", lastSyncedAt: { not: null, lt: syncedAt } }, data: { status: "CLOSED" } });
     // The new report becomes the active one only now that every batch is saved.
     // Only a still-RUNNING run may become DONE; if the stale-lock reaper failed it meanwhile, the current active report is left alone.
     await prisma.$transaction(async (tx) => {

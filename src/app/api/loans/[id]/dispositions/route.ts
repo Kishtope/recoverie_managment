@@ -99,6 +99,14 @@ export const POST = async (req: Request, ctx: { params: Promise<{ id: string }> 
         ...(v.voiceSource && v.voiceNote ? { lastVoiceSource: v.voiceSource, lastVoiceNote: v.voiceNote, lastVoiceAt: next.lastContactedAt } : {}),
       },
     });
+    // The flag just turned on (not-reachable streak reached the limit): put the case in the field queue, due today, unassigned. A disputed case never goes to the field.
+    // skipDuplicates makes a loan that already has an active visit a no-op (one active visit per loan).
+    if (next.fieldVisitFlag && !loan.fieldVisitFlag && !next.escalatedAt) {
+      await tx.fieldVisit.createMany({
+        data: [{ loanId: id, activeLoanId: id, source: "NOT_REACHABLE_3X", dueOn: toDbDate(todayIst()), createdById: auth.user.id }],
+        skipDuplicates: true,
+      });
+    }
     // A refused / disputed case is escalated: the agent's manager (or agency owner) gets a notification, in the same transaction.
     if (v.outcome === "REFUSED_DISPUTE") {
       const boss = await tx.user.findUnique({ where: { id: auth.user.id }, select: { reportsToId: true } });

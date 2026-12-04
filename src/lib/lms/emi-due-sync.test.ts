@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { overdueFromSchedule, parseRow } from "./emi-due-sync";
+import { overdueFromSchedule, parseRow, paymentsBetweenSyncs, caseStateAfterSync } from "./emi-due-sync";
 
 const day = (s: string) => new Date(`${s}T00:00:00.000Z`);
 
@@ -49,4 +49,34 @@ describe("parseRow", () => {
     expect(parseRow({ ...row, AgreementNo: "" }, "2026-08-01")).toBeNull();
     expect(parseRow({ ...row, FinanceId: "x" as unknown as number }, "2026-08-01")).toBeNull();
   });
+});
+
+test("paymentsBetweenSyncs turns a rise in an installment's paid amount into a payment", () => {
+  const day = new Date("2026-12-02T00:00:00Z");
+  const out = paymentsBetweenSyncs(
+    [{ installmentNo: 1, paidAmount: 0 }, { installmentNo: 2, paidAmount: 500 }, { installmentNo: 3, paidAmount: 100 }],
+    [{ installmentNo: 1, paidAmount: 2000, paymentDate: day }, { installmentNo: 2, paidAmount: 500, paymentDate: null }, { installmentNo: 3, paidAmount: 400, paymentDate: null }, { installmentNo: 4, paidAmount: 900, paymentDate: null }],
+    "2026-12-03",
+  );
+  expect(out.map((p) => [p.installmentNo, p.amount])).toEqual([[1, 2000], [3, 300]]);
+  expect(out[0].paidOn).toEqual(day);
+  expect(out[1].paidOn).toEqual(new Date("2026-12-03T00:00:00Z"));
+});
+
+test("caseStateAfterSync closes cleared loans and moves part-paid ones to follow-up", () => {
+  const today = "2026-12-03";
+  const due = new Date("2026-12-03T00:00:00Z");
+  expect(caseStateAfterSync({ overdueAmount: 0, nextFollowUpOn: due }, true, today)).toEqual({ status: "CLOSED", nextFollowUpOn: undefined });
+  expect(caseStateAfterSync({ overdueAmount: 900, nextFollowUpOn: due }, true, today)).toEqual({ status: "ACTIVE", nextFollowUpOn: new Date("2026-12-04T00:00:00Z") });
+  expect(caseStateAfterSync({ overdueAmount: 900, nextFollowUpOn: new Date("2026-12-10T00:00:00Z") }, true, today).nextFollowUpOn).toBeUndefined();
+  expect(caseStateAfterSync({ overdueAmount: 900, nextFollowUpOn: null }, false, today).nextFollowUpOn).toBeUndefined();
+});
+
+test("caseStateAfterSync closes cleared loans and moves part-paid ones to follow-up", () => {
+  const today = "2026-12-03";
+  const due = new Date("2026-12-03T00:00:00Z");
+  expect(caseStateAfterSync({ overdueAmount: 0, nextFollowUpOn: due }, true, today)).toEqual({ status: "CLOSED", nextFollowUpOn: undefined });
+  expect(caseStateAfterSync({ overdueAmount: 900, nextFollowUpOn: due }, true, today)).toEqual({ status: "ACTIVE", nextFollowUpOn: new Date("2026-12-04T00:00:00Z") });
+  expect(caseStateAfterSync({ overdueAmount: 900, nextFollowUpOn: new Date("2026-12-10T00:00:00Z") }, true, today).nextFollowUpOn).toBeUndefined();
+  expect(caseStateAfterSync({ overdueAmount: 900, nextFollowUpOn: null }, false, today).nextFollowUpOn).toBeUndefined();
 });

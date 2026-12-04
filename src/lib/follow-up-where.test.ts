@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { FOLLOW_UP_TABS, followUpTabWhere, followUpWhere, isVoiceTab, partyWhere } from "./follow-up-where";
+import { FOLLOW_UP_TABS, casesTabWhere, followUpTabWhere, followUpWhere, isVoiceTab, partyWhere } from "./follow-up-where";
 
 const TODAY = "2026-11-17";
 const day = (s: string) => new Date(`${s}T00:00:00.000Z`);
@@ -48,4 +48,10 @@ test("the party split keeps customers without a retailer apart from retailer-hel
   expect(partyWhere("retailer")).toEqual({ customer: { retailerId: { not: null } } });
   expect(partyWhere("nope")).toEqual({});
   expect(partyWhere(null)).toEqual({});
+});
+
+test("the Cases Today tab includes active cases with no follow-up date yet", () => {
+  expect(casesTabWhere("today", TODAY)).toEqual({ status: "ACTIVE", OR: [{ nextFollowUpOn: null }, { nextFollowUpOn: { lte: day(TODAY) } }] });
+  expect(casesTabWhere("followup", TODAY)).toEqual({ status: "ACTIVE", nextFollowUpOn: { gt: day(TODAY) } });
+  expect(casesTabWhere("closed", TODAY)).toEqual({ status: "CLOSED" });
 });

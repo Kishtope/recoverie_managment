@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { callPerformance } from "./calls";
-import { dailyCollection, dpdBreakdown, outcomeBreakdown, summarizeLoans, userWiseRows, type PeriodLoanRow } from "./loans";
+import { collectionStatus, dailyCollection, dpdBreakdown, outcomeBreakdown, summarizeLoans, userWiseRows, type PeriodLoanRow } from "./loans";
 import { classifyPtp, classifyPtpPlan, ptpInstalmentsOf } from "./ptp";
 
 const row = (over: Partial<PeriodLoanRow>): PeriodLoanRow => ({ loanId: "l", agentId: "a1", overdue: 1000, dpd: 10, outcomes: [], ptp: null, collected: 0, ...over });
@@ -114,4 +114,24 @@ test("ptpInstalmentsOf falls back to the summary for old rows with no instalment
   expect(ptpInstalmentsOf({ ptpDate: "2026-11-10", ptpAmount: 500 })).toEqual([{ date: "2026-11-10", amount: 500 }]);
   expect(ptpInstalmentsOf({ ptpDate: null, ptpAmount: null })).toEqual([]);
   expect(ptpInstalmentsOf({ ptpDate: "2026-11-10", ptpAmount: 500, instalments: [{ date: "2026-11-09", amount: 100 }] })).toEqual([{ date: "2026-11-09", amount: 100 }]);
+});
+
+test("collectionStatus: paid, part paid, unpaid, closed and nothing due", () => {
+  expect(collectionStatus({ overdue: 0, startDue: 5000, collected: 5000, loanClosed: false })).toBe("PAID");
+  expect(collectionStatus({ overdue: 3000, startDue: 5000, collected: 2000, loanClosed: false })).toBe("PART_PAID");
+  expect(collectionStatus({ overdue: 5000, collected: 0 })).toBe("UNPAID");
+  expect(collectionStatus({ overdue: 0, collected: 0 })).toBe("NO_DUE");
+  expect(collectionStatus({ overdue: 0, startDue: 5000, collected: 5000, loanClosed: true })).toBe("CLOSED");
+});
+
+test("userWiseRows counts each customer's money status per agent", () => {
+  const row = (loanId: string, over: Partial<PeriodLoanRow>): PeriodLoanRow => ({ loanId, agentId: "a", overdue: 0, dpd: 30, outcomes: [], ptp: null, collected: 0, ...over });
+  const [r] = userWiseRows([
+    row("1", { startDue: 1000, collected: 1000 }),
+    row("2", { startDue: 1000, overdue: 600, collected: 400 }),
+    row("3", { overdue: 1000 }),
+    row("4", { startDue: 1000, collected: 1000, loanClosed: true }),
+    row("5", {}),
+  ]);
+  expect([r.fullyPaid, r.partlyPaid, r.unpaid, r.closed, r.recoveryPct]).toEqual([1, 1, 1, 1, 50]);
 });

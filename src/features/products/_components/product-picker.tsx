@@ -12,7 +12,7 @@ import type { ProductRef } from "../types";
 
 /**
  * @component ProductPicker
- * @description Shows a case's product (PPL, DPL, NPL...) as a badge; when `canSet` is on it becomes a small menu that sets or clears the product.
+ * @description Shows a case's product (DCL, DPL, CDL...) as a badge; when `canSet` is on it becomes a small menu that sets or clears the product.
  * @param product The case's current product, or null when none is set.
  * @param canSet Whether the viewer may change it (Admin / Manager on an active case).
  */
@@ -33,7 +33,11 @@ export const ProductPicker = ({ loanId, product, canSet, className }: { loanId: 
         <DropdownMenuGroup>
           {(products ?? []).map((p) => (
             <DropdownMenuItem key={p.id} disabled={p.id === product?.id} onClick={() => mutate({ loanId, productId: p.id })}>
-              {p.code} <span className="text-xs text-muted-foreground">{p.name !== p.code ? p.name : ""}</span>
+              {/* Code on top, name beneath in small muted text (skipped when the name just repeats the code). */}
+              <div className="flex min-w-0 flex-col">
+                <span className="font-medium">{p.code}</span>
+                {p.name !== p.code && <span className="text-xs text-muted-foreground">{p.name}</span>}
+              </div>
             </DropdownMenuItem>
           ))}
           {product && <DropdownMenuItem onClick={() => mutate({ loanId, productId: null })}>Clear product</DropdownMenuItem>}

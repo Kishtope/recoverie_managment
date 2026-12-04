@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { LoadingView } from "@/components/entity-components/loading-view";
 import { FormDialog } from "@/components/form-dialog";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { getErrorMessage } from "@/lib/get-error-message";
 import { useGetBroadcast } from "../hooks/use-broadcasts";
@@ -79,7 +79,7 @@ export const BroadcastDetailDialog = ({ broadcastId, onClose }: { broadcastId: s
     >
       <div className="flex w-full min-w-0 flex-col gap-3 pb-4">
         {isPending ? (
-          <Skeleton className="h-40 w-full" />
+          <LoadingView message="Loading broadcast…" className="min-h-40" />
         ) : isError ? (
           <p className="text-sm text-destructive">{getErrorMessage(error, "Couldn't load the broadcast.")}</p>
         ) : (

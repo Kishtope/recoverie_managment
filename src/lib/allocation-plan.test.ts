@@ -49,3 +49,13 @@ test("a person limited to DPD buckets only gets cases in them; a case nobody can
   expect(plan.assignments).toContainEqual({ loanId: "low", agentId: "b" });
   expect(plan.unassigned).toEqual(["mid"]);
 });
+
+test("a product-limited agent only gets its products; no-product cases and empty lists take anything", () => {
+  const withProduct = (id: string, productId: string | null): PlanLoan => ({ ...loan(id, 10), productId });
+  const loans = [withProduct("A1", "pA"), withProduct("C1", "pC"), withProduct("N1", null)];
+  const plan = planAllocation(loans, [{ ...agent("a"), productIds: ["pA"] }], "EQUAL");
+  expect(plan.assignments.map((x) => x.loanId).sort()).toEqual(["A1", "N1"]);
+  expect(plan.unassigned).toEqual(["C1"]);
+  const open = planAllocation(loans, [{ ...agent("a"), productIds: [] }], "EQUAL");
+  expect(open.assignments).toHaveLength(3);
+});

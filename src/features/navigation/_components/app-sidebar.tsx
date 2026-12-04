@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BriefcaseIcon, Building2Icon, CalendarClockIcon, MegaphoneIcon, PackageIcon, RocketIcon, LayoutDashboardIcon, MessageSquareTextIcon, PhoneIcon, SettingsIcon, StoreIcon, TrendingUpIcon, TrophyIcon, UploadIcon, UsersIcon } from "lucide-react";
+import { BriefcaseIcon, Building2Icon, CalendarClockIcon, MapPinIcon, MegaphoneIcon, PackageIcon, RocketIcon, LayoutDashboardIcon, MessageSquareTextIcon, PhoneIcon, SettingsIcon, StoreIcon, TrendingUpIcon, TrophyIcon, UploadIcon, UsersIcon } from "lucide-react";
 import type { Role } from "@/generated/prisma/client";
 import { isWorkerRole } from "@/lib/constants";
 import { useMe } from "@/features/auth/hooks/use-me";
@@ -26,11 +26,12 @@ import { NavUser } from "./nav-user";
 // `agentTitle` is the label an agent sees instead of `title` (their cases are all their own).
 type NavItem = { title: string; agentTitle?: string; href: string; icon: typeof UsersIcon; roles?: Role[] };
 const NAV_ITEMS: NavItem[] = [
-  { title: "Dashboard", href: "/", icon: LayoutDashboardIcon },
+  { title: "Dashboard", href: "/", icon: LayoutDashboardIcon, roles: ["ADMIN", "MANAGER", "AGENCY_OWNER", "AGENT", "CALLER"] },
   { title: "Cases", href: "/cases", icon: BriefcaseIcon, roles: ["ADMIN", "MANAGER", "AGENCY_OWNER"] },
   { title: "Follow-ups", href: "/follow-ups", icon: CalendarClockIcon, roles: ["AGENT", "CALLER"] },
   // TODO: Calls module is hidden from the sidebar for now (the page and API still exist). We will add it back in a future feature module.
   // { title: "Calls", agentTitle: "My calls", href: "/calls", icon: PhoneIcon, roles: ["ADMIN", "MANAGER", "AGENCY_OWNER", "AGENT", "CALLER"] },
+  { title: "Field visits", agentTitle: "My visits", href: "/field-visits", icon: MapPinIcon, roles: ["ADMIN", "MANAGER", "AGENCY_OWNER", "FIELD_AGENT"] },
   { title: "Collection", href: "/collection", icon: TrendingUpIcon, roles: ["ADMIN", "MANAGER", "AGENCY_OWNER"] },
   { title: "Performance", href: "/performance", icon: TrophyIcon, roles: ["ADMIN", "MANAGER", "AGENCY_OWNER"] },
   { title: "Imports", href: "/imports", icon: UploadIcon, roles: ["ADMIN"] },
@@ -74,13 +75,13 @@ export const AppSidebar = () => {
           <SidebarGroupContent>
             <SidebarMenu>
               {items.map(({ title: defaultTitle, agentTitle, href, icon: Icon }) => {
-                const title = isWorkerRole(me?.role) && agentTitle ? agentTitle : defaultTitle;
+                const title = (isWorkerRole(me?.role) || me?.role === "FIELD_AGENT") && agentTitle ? agentTitle : defaultTitle;
                 return (
                 <SidebarMenuItem key={href}>
                   <SidebarMenuButton
                     tooltip={title}
                     className="rounded-full data-active:bg-sidebar-primary data-active:font-semibold data-active:text-sidebar-primary-foreground data-active:hover:bg-sidebar-primary data-active:hover:text-sidebar-primary-foreground"
-                    isActive={href === "/" ? pathname === "/" : pathname.startsWith(href) || (href === "/follow-ups" && pathname.startsWith("/cases"))}
+                    isActive={href === "/" ? pathname === "/" : pathname.startsWith(href) || (href === "/follow-ups" && pathname.startsWith("/cases") && me?.role !== "FIELD_AGENT") || (href === "/field-visits" && pathname.startsWith("/cases") && me?.role === "FIELD_AGENT")}
                     render={<Link href={href} />}
                   >
                     <Icon />

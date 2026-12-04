@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { buildScorecards, monthDays, monthProgress, pctOf, scorecardAlerts, voiceCountsByAgent, type ScorecardInput } from "./scorecard";
 
 const input = (over: Partial<ScorecardInput> & { agentId: string }): ScorecardInput => ({
-  name: over.agentId, allocated: 10, due: 100000, collected: 0, resolved: 0, calls: 0, connected: 0, missed: 0, failed: 0, inboundMissed: 0, callbackPct: null, ptpTaken: 0, ptpKept: 0, avgTalkSec: null, customerVoice: 0, retailerVoice: 0, targetAmount: null, targetResolved: null, ...over,
+  name: over.agentId, allocated: 10, due: 100000, collected: 0, resolved: 0, fullyPaid: 0, partlyPaid: 0, unpaid: 0, closed: 0, collectionRecoveryPct: null, calls: 0, connected: 0, missed: 0, failed: 0, inboundMissed: 0, callbackPct: null, ptpTaken: 0, ptpKept: 0, avgTalkSec: null, customerVoice: 0, retailerVoice: 0, targetAmount: null, targetResolved: null, ...over,
 });
 
 test("month progress: part way through, complete, not started", () => {

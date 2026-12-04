@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeftIcon, IndianRupeeIcon, InfoIcon, PlusIcon, UserPlusIcon, UserRoundIcon, UsersRoundIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronDownIcon, IndianRupeeIcon, InfoIcon, MapPinIcon, PhoneIcon, PlusIcon, UserPlusIcon, UserRoundIcon, UsersRoundIcon } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ErrorView } from "@/components/entity-components/error-view";
 import { LoadingView } from "@/components/entity-components/loading-view";
 import { CaseStatusBadge, PtpStatusBadge, RiskTagBadge } from "@/components/case-status-badge";
@@ -22,6 +23,9 @@ import { CallButton } from "@/features/calls/_components/call-button";
 import { CallPanel } from "@/features/calls/_components/call-panel";
 import { SendMessagePopover } from "@/features/message-templates/_components/send-message-popover";
 import { useMe } from "@/features/auth/hooks/use-me";
+import { AssignFieldAgentDialog } from "@/components/assign-field-agent-dialog";
+import { useCreateFieldVisit } from "@/features/field-visits/hooks/use-field-visit-mutations";
+import { useGetFieldAgents } from "@/features/field-visits/hooks/use-get-field-visits";
 import { isWorkerRole } from "@/lib/constants";
 import { getErrorMessage } from "@/lib/get-error-message";
 import { getInitials } from "@/lib/get-initials";
@@ -29,6 +33,7 @@ import type { CallItem } from "@/features/calls/types";
 import { useCaseShortcuts } from "../hooks/use-case-shortcuts";
 import { useGetLoan } from "../hooks/use-get-loan";
 import { useGetLoanLms } from "../hooks/use-get-loan-lms";
+import { useGetLoanLmsCustomer } from "../hooks/use-get-loan-lms-customer";
 import { CaseBrief } from "./case-brief";
 import { CaseDetailsCard } from "./case-details-card";
 import { ComplianceActions } from "./compliance-actions";
@@ -62,12 +67,18 @@ export const CaseDetailView = ({ id }: { id: string }) => {
   const { data: loan, isPending, isError, error } = useGetLoan(id);
   // The LMS's live view of the same case, fetched in parallel; the page never waits for it.
   const lms = useGetLoanLms(id);
+  // The LMS's record of the customer (numbers, email, address), also fetched in parallel; the page never waits for it either.
+  const lmsCustomer = useGetLoanLmsCustomer(id);
   // Workers reach cases from Follow-ups, so "back" returns there.
   const { data: me } = useMe();
   const isWorker = isWorkerRole(me?.role);
   const [reassignOpen, setReassignOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
+  // "Send to field" dialog (Admin / Manager / Agency owner); the field agents load only once it opens.
+  const [fieldOpen, setFieldOpen] = useState(false);
+  const sendToField = useCreateFieldVisit();
+  const { data: fieldAgents = [] } = useGetFieldAgents(fieldOpen);
   // The payment whose receipt is open; set right after recording one so the receipt shows at once.
   const [receiptId, setReceiptId] = useState<string | null>(null);
   // What the customer said to each question, by question id; saved with the outcome, then cleared.
@@ -111,125 +122,128 @@ export const CaseDetailView = ({ id }: { id: string }) => {
   const showDisbursed = !lms.data?.statement.disbursedOn;
   // Whether the customer has any number to call (the contact panel shows the "no phone" warning otherwise).
   const hasPhone = [loan.customer.mobilePrimary, loan.customer.mobileAlt].some((m) => !!m && m.trim() !== "" && m.trim() !== "-");
-  const customerPanel = <CaseDetailsCard loan={loan} showDisbursed={showDisbursed} />;
+  // Numbers for the header: our own file first, else the LMS's (a number shown there can still be copied, but calling needs one saved on the case).
+  const isReal = (v: string | null | undefined): v is string => !!v && v.trim() !== "" && v.trim() !== "-";
+  const lmsCust = lmsCustomer.data?.customer;
+  const ownPhones = [{ label: "Mobile", value: loan.customer.mobilePrimary }, { label: "Alternate", value: loan.customer.mobileAlt }];
+  const phones = (ownPhones.some((p) => isReal(p.value)) ? ownPhones : [{ label: "Mobile", value: lmsCust?.mobile }, { label: "Alternate", value: lmsCust?.altMobile }])
+    .filter((p): p is { label: string; value: string } => isReal(p.value))
+    .map((p) => ({ ...p, copyable: true }));
+  const customerPanel = <CaseDetailsCard loan={loan} showDisbursed={showDisbursed} lmsCustomer={lmsCustomer} />;
 
   return (
     <>
-      <div className="mx-auto flex w-full min-w-0 max-w-[1680px] flex-col gap-3 pb-24 md:pb-2 lg:h-[calc(100dvh-5.5rem)] lg:min-h-136 lg:pb-0">
-        {/* Header: identity and flags on the left; follow-up, owner and the case actions on the right. One row on wide screens. */}
-        <header className="flex shrink-0 flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex min-w-0 items-center gap-3">
-            <Button variant="outline" size="icon" aria-label={isWorker ? "Back to follow-ups" : "Back to cases"} nativeButton={false} render={<Link href={isWorker ? "/follow-ups" : "/cases"} />}>
-              <ArrowLeftIcon />
-            </Button>
-            <Avatar className="size-10">
-              <AvatarFallback className="text-sm font-semibold">{getInitials(loan.customer.name)}</AvatarFallback>
-            </Avatar>
-            <div className="flex min-w-0 flex-col">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <h1 className="truncate text-xl">{loan.customer.name}</h1>
-                <span className="flex shrink-0 items-center font-mono text-xs text-muted-foreground">
+      <div className="@container mx-auto flex w-full min-w-0 max-w-[1680px] flex-col gap-3 pb-24 md:pb-2 @4xl:h-[calc(100dvh-5.5rem)] @4xl:min-h-136 @4xl:pb-0">
+        {/* Header: identity and flags on the left; Call and one "Actions" menu on the right. A quiet facts row (follow-up, product, owner, backup) sits underneath. */}
+        <header className="flex shrink-0 flex-col gap-2.5 rounded-card border border-border bg-card px-3 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <div className="flex min-w-0 items-center gap-3">
+              <Button variant="ghost" size="icon-sm" aria-label={isWorker ? "Back to follow-ups" : "Back to cases"} nativeButton={false} render={<Link href={isWorker ? "/follow-ups" : me?.role === "FIELD_AGENT" ? "/field-visits" : "/cases"} />}>
+                <ArrowLeftIcon />
+              </Button>
+              <div className="flex min-w-0 flex-col gap-1">
+                {/* The customer's name is the page title in the breadcrumb, so the header leads with the loan ID. */}
+                <h1 className="flex min-w-0 items-center font-mono text-base font-semibold">
+                  <span className="sr-only">{loan.customer.name}, loan </span>
                   {loan.agreementNo}
                   <CopyButton value={loan.agreementNo} label="loan ID" />
+                </h1>
+                {phones.length > 0 && (
+                  <ul aria-label="Customer phone numbers" className="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-[13px]">
+                    {phones.map((ph) => (
+                      <li key={ph.label} className="flex items-center gap-1.5">
+                        <PhoneIcon className="size-3.5 text-muted-foreground" aria-hidden />
+                        <span className="text-xs text-muted-foreground">{ph.label}</span>
+                        <span className="font-medium tabular-nums">{ph.value}</span>
+                        {ph.copyable && <CopyButton value={ph.value} label={ph.label.toLowerCase()} />}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {/* Customer details live in column 1 on xl; on lg that column is gone, so they open from here. */}
+              <Popover>
+                <PopoverTrigger render={<Button size="sm" variant="outline" className="hidden @4xl:inline-flex @6xl:hidden" />}>
+                  <UserRoundIcon data-icon="inline-start" />
+                  Customer
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-80">
+                  {customerPanel}
+                </PopoverContent>
+              </Popover>
+              <ProductPicker loanId={loan.id} product={loan.product} canSet={loan.canSetProduct} />
+              {loan.canAddOutcome && (
+                <span data-shortcut="call" className="hidden md:contents">
+                  <CallButton loanId={loan.id} primaryMask={loan.customer.mobilePrimary} altMask={loan.customer.mobileAlt} canCall={loan.canCall} />
                 </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <CaseStatusBadge status={loan.caseStatus} />
-                <PtpStatusBadge status={loan.ptpStatus} />
-                <RiskTagBadge tag={loan.riskTag} />
-                {loan.doNotCall && <Badge variant="destructive">Do not call</Badge>}
-                {loan.lastOutcome && <OutcomeBadge outcome={loan.lastOutcome} />}
-                {loan.fieldVisitFlag && <Badge variant="outline">Field visit pending</Badge>}
-                {loan.escalatedAt && <Badge variant="destructive">Escalated</Badge>}
-                {loan.status === "CLOSED" && <Badge variant="secondary">Closed</Badge>}
-                {loan.settled && <Badge className="bg-success text-success-foreground">Settled</Badge>}
-              </div>
+              )}
+              {/* Every secondary case action lives in one menu so the header stays on one calm row. */}
+              <ComplianceActions loan={loan}>
+                {(complianceItems) =>
+                  loan.canReassign || complianceItems ? (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger render={<Button size="sm" variant="outline" />}>
+                        Actions
+                        <ChevronDownIcon data-icon="inline-end" />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-52">
+                        {loan.canReassign && (
+                          <DropdownMenuItem onClick={() => setReassignOpen(true)}>
+                            <UsersRoundIcon />
+                            {loan.agent ? "Reassign" : "Assign"}
+                          </DropdownMenuItem>
+                        )}
+                        {loan.canReassign && loan.agent && (
+                          <DropdownMenuItem onClick={() => setBackupOpen(true)}>
+                            <UserPlusIcon />
+                            {loan.secondaryAgent ? "Change backup agent" : "Add backup agent"}
+                          </DropdownMenuItem>
+                        )}
+                        {loan.canReassign && !loan.fieldVisitFlag && (
+                          <DropdownMenuItem onClick={() => setFieldOpen(true)}>
+                            <MapPinIcon />
+                            Send to field
+                          </DropdownMenuItem>
+                        )}
+                        {loan.canReassign && complianceItems && <DropdownMenuSeparator />}
+                        {complianceItems}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ) : null
+                }
+              </ComplianceActions>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Follow-up and owner, as compact facts. */}
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              Follow-up
-              {loan.nextFollowUpOn ? <FollowUpBadge day={loan.nextFollowUpOn} /> : <Badge variant="outline">None set</Badge>}
-            </div>
-            <ProductPicker loanId={loan.id} product={loan.product} canSet={loan.canSetProduct} />
-            {loan.secondaryAgent && (
-              <Badge variant="outline" className="gap-1.5 pl-0.5">
-                <Avatar size="sm" className="size-5">
-                  <AvatarFallback className="text-[10px]">{getInitials(loan.secondaryAgent.name)}</AvatarFallback>
-                </Avatar>
-                Backup: {loan.secondaryAgent.name}
-              </Badge>
-            )}
-            {loan.agent ? (
-              <Badge variant="secondary" className="gap-1.5 pl-0.5">
-                <Avatar size="sm" className="size-5">
-                  <AvatarFallback className="text-[10px]">{getInitials(loan.agent.name)}</AvatarFallback>
-                </Avatar>
-                {loan.agent.name}
-              </Badge>
-            ) : (
-              <Badge variant="outline">
-                <UserRoundIcon data-icon="inline-start" />
-                Unassigned
-              </Badge>
-            )}
-            <Separator orientation="vertical" className="mx-1 hidden h-6 lg:block" />
-            {/* Customer details live in column 1 on xl; on lg that column is gone, so they open from here. */}
-            <Popover>
-              <PopoverTrigger render={<Button variant="outline" className="hidden lg:inline-flex xl:hidden" />}>
-                <UserRoundIcon data-icon="inline-start" />
-                Customer
-              </PopoverTrigger>
-              <PopoverContent align="end" className="w-80">
-                {customerPanel}
-              </PopoverContent>
-            </Popover>
-            <ComplianceActions loan={loan} />
-            {loan.canReassign && (
-              <Button variant="outline" onClick={() => setReassignOpen(true)}>
-                <UsersRoundIcon data-icon="inline-start" />
-                {loan.agent ? "Reassign" : "Assign"}
-              </Button>
-            )}
-            {loan.canReassign && loan.agent && (
-              <Button variant="outline" onClick={() => setBackupOpen(true)}>
-                <UserPlusIcon data-icon="inline-start" />
-                Backup
-              </Button>
-            )}
-            {loan.canAddOutcome && (
-              <span data-shortcut="call" className="hidden md:contents">
-                <CallButton loanId={loan.id} primaryMask={loan.customer.mobilePrimary} altMask={loan.customer.mobileAlt} canCall={loan.canCall} />
-              </span>
-            )}
-          </div>
         </header>
 
         {loan.currentCall && <CallPanel key={loan.currentCall.id} initial={loan.currentCall} loanId={loan.id} customerName={loan.customer.name} onAddOutcome={openOutcomeForm} />}
 
         <CaseBrief loan={loan} lms={lms} className="shrink-0" />
 
-        {/* Main area: lg = loan | actions; xl adds customer on the left (28 / 40 / 32). Each column fills the remaining height and scrolls only inside its own boxes. */}
-        <div className="grid min-w-0 gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,0.8fr)]">
-          <div className="min-w-0 rounded-card border border-border bg-card p-3 lg:hidden xl:block xl:min-h-0 xl:overflow-y-auto">{customerPanel}</div>
+        {/* Main area. Side by side, columns are only as tall as their content (items-start) and capped at the row height (max-h-full), so an empty column stays compact and a long one scrolls. Breakpoints follow the width of this page area (container queries), not the window, because the sidebar takes 16rem of it: @4xl = loan | actions; @6xl adds customer on the left (28 / 40 / 32). Narrower than that the sections stack and the page scrolls. Side by side, each column fills the remaining height and scrolls once, as a whole. */}
+        <div className="grid min-w-0 gap-3 @4xl:min-h-0 @4xl:flex-1 @4xl:items-start @4xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] @6xl:grid-cols-[minmax(0,0.7fr)_minmax(0,1fr)_minmax(0,0.8fr)]">
+          <div className="min-w-0 rounded-card border border-border bg-card p-3 @4xl:hidden @6xl:block @6xl:max-h-full @6xl:min-h-0 @6xl:overflow-y-auto">{customerPanel}</div>
 
           <LoanStatementCard
             lms={lms}
             imported={imported}
-            className="min-h-96 lg:min-h-0"
-            questions={loan.canAddOutcome ? <CustomerQueryCard flat answers={answers} onChange={changeAnswer} /> : undefined}
+            className="min-h-96 @4xl:max-h-full @4xl:min-h-0"
+            questions={loan.canAddOutcome ? <CustomerQueryCard answers={answers} onChange={changeAnswer} /> : undefined}
           />
 
           {/* Action column: log the outcome, record a payment, then everything that has happened on the case. */}
-          <section aria-label="Actions" className="flex min-h-0 min-w-0 flex-col gap-2 rounded-card border border-border bg-card p-3">
-            <div className="flex items-center justify-between gap-2">
+          <section aria-label="Actions" className="flex min-h-0 min-w-0 flex-col gap-2 rounded-card border border-border bg-card p-3 @4xl:max-h-full @4xl:overflow-y-auto">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-1.5 text-base whitespace-nowrap">
                 Log call outcome
                 {loan.canAddOutcome && <Kbd className="hidden lg:inline-flex">O</Kbd>}
               </h2>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
                 {loan.canAddOutcome && <SendMessagePopover loanId={loan.id} disabledReason={loan.doNotCall ? "Do not contact" : undefined} />}
                 {loan.canRecordPayment && (
                   <Button size="sm" variant="outline" onClick={() => setPaymentOpen(true)}>
@@ -260,7 +274,7 @@ export const CaseDetailView = ({ id }: { id: string }) => {
             )}
 
             {loan.canAddOutcome ? (
-              <div className="min-h-0 overflow-y-auto lg:flex-1">
+              <div className="min-w-0">
                 <OutcomePanel
                   key={seed.key}
                   loanId={loan.id}
@@ -277,7 +291,7 @@ export const CaseDetailView = ({ id }: { id: string }) => {
 
             {/* Part-payment plan: the open plan with its progress, or one line to start one. */}
             <PartPaymentCard loanId={loan.id} plan={loan.partPayment} canManage={loan.canRecordPayment} overdueAmount={loan.overdueAmount} className="shrink-0" />
-            {/* One-time settlement offers: only renders when there is something to read or the user may ask; its own list scrolls so the column stays on one screen. */}
+            {/* One-time settlement offers: only renders when there is something to read or the user may ask. */}
             <SettlementsCard
               loanId={loan.id}
               settlements={loan.settlements}
@@ -285,12 +299,12 @@ export const CaseDetailView = ({ id }: { id: string }) => {
               requestBlock={loan.settlementRequestBlock}
               overdue={loan.overdueAmount}
               letterContext={{ customerName: loan.customer.name, agreementNo: loan.agreementNo, company: loan.company, branch: loan.branch }}
-              className="max-h-56 shrink-0 overflow-y-auto"
+              className="shrink-0"
             />
-            {/* Attachments: IDs, receipts and letters for this case; its own list scrolls so the column stays on one screen. */}
-            <DocumentsCard loanId={loan.id} className="max-h-48 shrink-0 overflow-y-auto" />
+            {/* Attachments: IDs, receipts and letters for this case. */}
+            <DocumentsCard loanId={loan.id} className="shrink-0" />
             <Separator />
-            <DispositionHistory items={loan.dispositions} calls={loan.calls} payments={loan.payments} messages={loan.messages} onReceipt={setReceiptId} className="shrink-0 lg:max-h-[45%]" />
+            <DispositionHistory items={loan.dispositions} calls={loan.calls} payments={loan.payments} messages={loan.messages} onReceipt={setReceiptId} className="shrink-0" />
           </section>
         </div>
       </div>
@@ -308,6 +322,18 @@ export const CaseDetailView = ({ id }: { id: string }) => {
       )}
       {loan.canReassign && loan.agent && <BackupAgentDialog loanId={loan.id} primaryAgentId={loan.agent.id} currentBackupId={loan.secondaryAgent?.id ?? null} open={backupOpen} onOpenChange={setBackupOpen} />}
       {loan.canReassign && <ReassignDialog loanId={loan.id} currentAgentId={loan.agent?.id ?? null} open={reassignOpen} onOpenChange={setReassignOpen} />}
+      {loan.canReassign && (
+        <AssignFieldAgentDialog
+          open={fieldOpen}
+          onOpenChange={setFieldOpen}
+          title="Send to the field"
+          description="A field agent will visit the customer's address. Pick one now, or leave it unassigned and decide from the Field visits page."
+          submitLabel="Send to field"
+          pending={sendToField.isPending}
+          agents={fieldAgents}
+          onSubmit={({ fieldAgentId, dueOn }) => sendToField.mutate({ loanId: loan.id, fieldAgentId: fieldAgentId ?? undefined, dueOn }, { onSuccess: () => setFieldOpen(false) })}
+        />
+      )}
       {loan.canRecordPayment && <RecordPaymentDialog loanId={loan.id} open={paymentOpen} onOpenChange={setPaymentOpen} onRecorded={(p) => setReceiptId(p.id)} />}
       <ReceiptDialog paymentId={receiptId} onClose={() => setReceiptId(null)} />
     </>

@@ -48,6 +48,7 @@ export const loadPeriodData = async (user: CurrentUser, q: Pick<TeamQuery, "comp
     select: {
       id: true,
       overdueAmount: true,
+      status: true,
       dpd: true,
       allocations: { where: { active: true }, take: 1, select: { agentId: true } },
       dispositions: {
@@ -85,10 +86,14 @@ export const loadPeriodData = async (user: CurrentUser, q: Pick<TeamQuery, "comp
       : [];
     const ptp = last && lastInstalments.length ? classifyPtpPlan({ instalments: lastInstalments, graceDays, today, madeOn: todayIst(last.createdAt), payments: paid }) : null;
 
+    // Paid money already lowered the overdue amount, so the due at the start of the period is overdue now plus what was collected since.
+    const overdue = l.overdueAmount?.toNumber() ?? 0;
     return {
       loanId: l.id,
       agentId: l.allocations[0]?.agentId ?? null,
-      overdue: l.overdueAmount?.toNumber() ?? 0,
+      overdue,
+      startDue: hasPayments ? overdue + collected : overdue,
+      loanClosed: l.status === "CLOSED",
       dpd: l.dpd,
       outcomes: l.dispositions.map((d) => d.outcome),
       ptp,

@@ -1,12 +1,12 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { Spinner } from "@/components/ui/spinner";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { ChevronDownIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Progress } from "@/components/ui/progress";
-import { Skeleton } from "@/components/ui/skeleton";
 import { formatDay, formatInr } from "@/lib/format";
 import { DPD_BUCKET_LABELS, dpdBucket } from "@/lib/dpd-bucket";
 import { buildAmountDue } from "@/lib/lms/amount-due";
@@ -24,7 +24,7 @@ const Tile = ({ label, value, note, children, className }: { label: string; valu
 );
 
 // Placeholder while the LMS answers (a div, so it may sit inside the figure slot).
-const Waiting = ({ pending }: { pending: boolean }) => (pending ? <Skeleton className="my-0.5 h-5 w-20" /> : <span className="text-muted-foreground">Not in the LMS</span>);
+const Waiting = ({ pending }: { pending: boolean }) => (pending ? <span className="inline-flex items-center gap-1.5 text-muted-foreground"><Spinner />Loading…</span> : <span className="text-muted-foreground">Not in the LMS</span>);
 
 /**
  * @component CaseBrief

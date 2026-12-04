@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { LoadingView } from "@/components/entity-components/loading-view";
 import { MessageCircleIcon, SendIcon } from "lucide-react";
 import { FormSelect } from "@/components/form-select";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { useSendMessage } from "../hooks/use-message-mutations";
@@ -56,7 +56,7 @@ export const SendMessagePopover = ({ loanId, disabledReason, className }: { loan
         <div className="flex flex-col gap-2">
           <h3 className="text-sm font-semibold">Send a WhatsApp message</h3>
           {templates.isPending ? (
-            <Skeleton className="h-9 w-full" />
+            <LoadingView message="Loading templates…" className="py-3" />
           ) : templates.isError || !templates.data?.length ? (
             <p className="text-sm text-muted-foreground">{templates.isError ? "Couldn't load templates." : "No templates yet. Ask an Admin to add one in Settings."}</p>
           ) : (
@@ -73,7 +73,7 @@ export const SendMessagePopover = ({ loanId, disabledReason, className }: { loan
 
           {templateId && (
             <div className={cn("rounded-[14px] border border-border bg-muted px-3 py-2 text-[13px] [overflow-wrap:anywhere] whitespace-pre-wrap", preview.isFetching && "opacity-60")}>
-              {preview.isPending ? <Skeleton className="h-10 w-full" /> : preview.isError ? <span className="text-destructive">Couldn&apos;t prepare this message.</span> : preview.data.text}
+              {preview.isPending ? <span className="inline-flex items-center gap-2 text-muted-foreground"><Spinner />Preparing message…</span> : preview.isError ? <span className="text-destructive">Couldn&apos;t prepare this message.</span> : preview.data.text}
             </div>
           )}
           {preview.data?.problem && <p className="text-xs text-destructive">{preview.data.problem}</p>}

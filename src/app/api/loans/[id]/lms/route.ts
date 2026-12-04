@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { loanScopeWhere, requireUser } from "@/lib/auth";
 import { todayIst } from "@/lib/dates";
-import { getLmsLoanByAgreementNo, getLmsLoanByFinanceId, getLmsLoanByMobile } from "@/lib/lms/client";
 import { LmsError, type LmsErrorCode } from "@/lib/lms/errors";
 import { toLoanFill } from "@/lib/lms/loan-fill";
+import { fetchLmsLoan } from "@/lib/lms/lookup";
 import { toLmsStatement } from "@/lib/lms/map-loan";
 import { prisma } from "@/lib/prisma";
 import type { LmsStatementResponse } from "@/features/cases/types";
@@ -14,25 +14,6 @@ const FAILURES: Record<LmsErrorCode, { status: number; error: string }> = {
   AUTH: { status: 502, error: "The LMS sign-in has expired. Ask an Admin to update the LMS credentials." },
   NOT_CONFIGURED: { status: 503, error: "The LMS connection is not set up yet." },
   UNAVAILABLE: { status: 502, error: "The LMS is not responding. Try again in a moment." },
-};
-
-// Looks the loan up by its LMS finance id when we hold it, else by agreement number; when the LMS does not know the loan, falls back to finding the
-// customer's loan by mobile (Customer Dedupe). Only a NOT_FOUND moves on to the next lookup.
-const fetchLmsLoan = async (financeId: number | null, agreementNo: string, mobile: string | null) => {
-  const notFound = (error: unknown) => error instanceof LmsError && error.code === "NOT_FOUND";
-  try {
-    if (financeId !== null) {
-      try {
-        return await getLmsLoanByFinanceId(financeId);
-      } catch (error) {
-        if (!notFound(error)) throw error;
-      }
-    }
-    return await getLmsLoanByAgreementNo(agreementNo);
-  } catch (error) {
-    if (notFound(error) && mobile) return getLmsLoanByMobile(mobile);
-    throw error;
-  }
 };
 
 // Writes the fields the LMS answer can fill, one conditional update per field (`where field is null`), so a value already stored, or one saved by a

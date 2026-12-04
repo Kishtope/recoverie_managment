@@ -37,7 +37,7 @@ const reassign = async (body: unknown = { agentId: "agentB" }) =>
 
 beforeEach(() => {
   loan = { status: "ACTIVE", allocations: [{ id: "alloc1", agentId: "agentA" }] };
-  agent = { id: "agentB", name: "Arun Agent", agencyId: null };
+  agent = { id: "agentB", name: "Arun Agent", agencyId: null, products: [] };
   pending = null;
   writes.length = 0;
   notified.length = 0;
@@ -61,7 +61,7 @@ test("a closed loan is 409", async () => {
 });
 
 test("moving a case to the agent who already holds it is 409", async () => {
-  agent = { id: "agentA", name: "Asha Agent", agencyId: null };
+  agent = { id: "agentA", name: "Asha Agent", agencyId: null, products: [] };
   expect((await reassign({ agentId: "agentA" })).status).toBe(409);
 });
 

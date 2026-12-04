@@ -35,7 +35,7 @@ export type LoanListItem = {
   lastVoiceNote: string | null;
   lastVoiceAt: string | null; // ISO time the latest voice note was saved
   retailer: { id: string; code: string; name: string } | null; // the customer's retailer; only sent to Admins
-  product: { id: string; code: string; name: string } | null; // PPL / DPL / NPL...; null until one is set
+  product: { id: string; code: string; name: string } | null; // DCL / DPL / CDL...; null until one is set
 };
 
 export type LoanListResponse = { items: LoanListItem[]; total: number; page: number; pageSize: number };
@@ -180,7 +180,7 @@ export type LoanDetail = {
   secondaryAgent: { id: string; name: string } | null;
   // True for the agent this case is allocated to and for its backup agent (the only ones who may add an outcome).
   canAddOutcome: boolean;
-  product: { id: string; code: string; name: string } | null; // PPL / DPL / NPL...; null until one is set
+  product: { id: string; code: string; name: string } | null; // DCL / DPL / CDL...; null until one is set
   canSetProduct: boolean; // Admin / Manager on an active case
   // Activity counts for the KPI strip: calls placed on this case and how many of its promises were kept / broken.
   stats: { callsMade: number; ptpKept: number; ptpBroken: number };
@@ -281,3 +281,21 @@ export type AutoAllocateResult = {
   capped: boolean; // true when more unassigned cases exist than one run handles
   people: { agentId: string; name: string; cases: number; amount: number; buckets: Record<string, number> }[];
 };
+
+// The customer as the LMS holds them (profile and contact numbers), trimmed and normalised by lib/lms/map-customer.ts. Read-only: nothing here is written back.
+export type LmsCustomer = {
+  customerId: number;
+  name: string;
+  fatherName: string | null;
+  mobile: string | null; // 10 digits
+  altMobile: string | null; // 10 digits
+  email: string | null;
+  dob: string | null; // yyyy-MM-dd
+  address: string | null;
+  place: string | null; // area / town / pin, joined
+  maskedPan: string | null;
+  customerCode: string | null; // the LMS customer code (UDF1), e.g. "KTP-01021482"
+  isDefaulter: boolean;
+};
+
+export type LmsCustomerResponse = { customer: LmsCustomer; fetchedAt: string };

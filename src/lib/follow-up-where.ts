@@ -38,13 +38,14 @@ export const partyWhere = (party: string | null | undefined): Prisma.LoanWhereIn
 export const isVoiceTab = (tab: string | null | undefined) => tab === "customer-voice" || tab === "retailer-voice";
 
 // Prisma `where` for the Cases page tabs, relative to `today` (IST, "yyyy-MM-dd"). A case moves between tabs by its follow-up date alone:
-// today = open, follow-up due today or earlier (not yet actioned); followup = open, follow-up date after today; closed = closed loans.
+// today = open, follow-up due today or earlier or not set yet (not yet actioned); followup = open, follow-up date after today; closed = closed loans.
 // "all" / unknown add no condition. Closed loans never match today or followup.
 export const casesTabWhere = (stage: string | null | undefined, today: string): Prisma.LoanWhereInput => {
   const t = toDbDate(today);
   switch (stage) {
     case "today":
-      return { status: "ACTIVE", nextFollowUpOn: { lte: t } };
+      // A case nobody has scheduled yet (no follow-up date) is work for today, so fresh synced cases are not invisible in every tab.
+      return { status: "ACTIVE", OR: [{ nextFollowUpOn: null }, { nextFollowUpOn: { lte: t } }] };
     case "followup":
       return { status: "ACTIVE", nextFollowUpOn: { gt: t } };
     case "closed":

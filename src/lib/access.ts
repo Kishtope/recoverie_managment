@@ -64,9 +64,19 @@ export const loanScopeWhere = (user: CurrentUser): Prisma.LoanWhereInput => {
       return user.agencyId
         ? { OR: [active({ agencyId: user.agencyId }), { secondaryAgent: { agencyId: user.agencyId } }] }
         : { OR: [active({ agentId: user.id }), { secondaryAgentId: user.id }] };
+    case "FIELD_AGENT":
+      return { fieldVisits: { some: { fieldAgentId: user.id } } };
     default:
       return { OR: [active({ agentId: user.id }), { secondaryAgentId: user.id }] };
   }
+};
+
+// Prisma `where` for the FieldVisit table limited to what `user` may see. Admin: all. Field agent: only visits given to them.
+// Manager / Agency owner: visits on loans in their loan scope (their team's cases, their agency's cases) and visits given to a field agent in their user scope.
+export const fieldVisitScopeWhere = (user: CurrentUser): Prisma.FieldVisitWhereInput => {
+  if (user.role === "ADMIN") return {};
+  if (user.role === "FIELD_AGENT") return { fieldAgentId: user.id };
+  return { OR: [{ loan: loanScopeWhere(user) }, { fieldAgent: userScopeWhere(user) }] };
 };
 
 // Loans where this user is the primary agent (the active allocation). Dashboard numbers and credit count only these.

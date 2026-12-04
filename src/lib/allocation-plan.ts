@@ -1,4 +1,5 @@
 import { agentTakesBucket, dpdBucket, DPD_BUCKETS } from "@/lib/dpd-bucket";
+import { agentTakesProduct } from "@/lib/product-fit";
 
 // How unassigned cases are split between the chosen people (project.md "Allocation engine").
 export const ALLOCATION_RULES = ["EQUAL", "BUCKET", "BRANCH", "AMOUNT"] as const;
@@ -11,9 +12,9 @@ export const ALLOCATION_RULE_LABELS: Record<AllocationRule, { label: string; hin
   AMOUNT: { label: "Loan amount", hint: "Everyone ends up with about the same total overdue amount." },
 };
 
-export type PlanLoan = { id: string; dpd: number | null; overdueAmount: number; company: string | null; branch: string | null };
+export type PlanLoan = { id: string; dpd: number | null; overdueAmount: number; company: string | null; branch: string | null; productId?: string | null };
 // branches as "company|branch"; `buckets` limits the DPD buckets the person is given (empty / missing = no limit).
-export type PlanAgent = { id: string; load: number; branches: string[]; buckets?: string[] };
+export type PlanAgent = { id: string; load: number; branches: string[]; buckets?: string[]; productIds?: string[] };
 export type AllocationPlan = { assignments: { loanId: string; agentId: string }[]; unassigned: string[] };
 
 // Picks who gets the next case: lowest score first, ties broken by id so a plan is repeatable.
@@ -43,6 +44,7 @@ export const planAllocation = (loans: PlanLoan[], agents: PlanAgent[], rule: All
   for (const loan of ordered) {
     // Only people whose DPD buckets cover this case (and, for the branch rule, who have its branch) can take it; if nobody can, it stays unassigned.
     let pool = agents.filter((a) => agentTakesBucket(a.buckets, loan.dpd));
+    pool = pool.filter((a) => agentTakesProduct(a.productIds, loan.productId));
     if (rule === "BRANCH") pool = pool.filter((a) => a.branches.includes(`${loan.company}|${loan.branch}`));
     if (pool.length === 0) {
       plan.unassigned.push(loan.id);

@@ -1,10 +1,10 @@
 "use client";
 
 import { useMemo } from "react";
+import { LoadingView } from "@/components/entity-components/loading-view";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { DataTable } from "@/components/data-table";
 import { EntityContainer } from "@/components/entity-components/entity-container";
 import { EntityEmptyView } from "@/components/entity-components/entity-empty-view";
@@ -50,10 +50,7 @@ export const TeamDashboard = () => {
       search={<TeamFilters params={params} actions={<ExportExcelButton onClick={() => exportOverdue(params.query)} isPending={isExporting} />} />}
     >
       {summary.isPending ? (
-        <div className="flex flex-col gap-4">
-          <Skeleton className="h-80 rounded-card" />
-          <Skeleton className="h-28 rounded-card" />
-        </div>
+        <LoadingView message="Loading dashboard…" className="min-h-72" />
       ) : summary.isError || !data ? (
         <ErrorView message={getErrorMessage(summary.error, "Couldn't load the dashboard.")} />
       ) : (
@@ -73,7 +70,7 @@ export const TeamDashboard = () => {
           </Button>
         </div>
         {users.isPending ? (
-          <Skeleton className="h-40 w-full rounded-card" />
+          <LoadingView message="Loading agents…" className="min-h-40" />
         ) : users.isError ? (
           <ErrorView message={getErrorMessage(users.error, "Couldn't load the agent table.")} />
         ) : users.data.items.length === 0 ? (
