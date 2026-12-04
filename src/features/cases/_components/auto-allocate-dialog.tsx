@@ -89,13 +89,6 @@ export const AutoAllocateDialog = ({ open, onOpenChange }: { open: boolean; onOp
     >
       <div className="flex flex-col gap-6 pb-4">
         <FieldGroup>
-          <Tabs value={mode} onValueChange={(v) => { setMode(v as "people" | "agency"); setError(""); }}>
-            <TabsList className="w-full" aria-label="Allocate to">
-              <TabsTrigger value="people">People</TabsTrigger>
-              <TabsTrigger value="agency">Agency</TabsTrigger>
-            </TabsList>
-          </Tabs>
-
           <Field>
             <FieldLabel htmlFor="allocation-rule">Rule</FieldLabel>
             <FormSelect id="allocation-rule" value={rule} onChange={changeRule} options={ALLOCATION_RULES.map((r) => ({ value: r, label: ALLOCATION_RULE_LABELS[r].label }))} />
@@ -126,6 +119,13 @@ export const AutoAllocateDialog = ({ open, onOpenChange }: { open: boolean; onOp
             />
             <FieldDescription>Only cases of these products are allocated. Leave empty for every product.</FieldDescription>
           </Field>
+
+          <Tabs value={mode} onValueChange={(v) => { setMode(v as "people" | "agency"); setError(""); }}>
+            <TabsList aria-label="Allocate to">
+              <TabsTrigger value="people">People</TabsTrigger>
+              <TabsTrigger value="agency">Agency</TabsTrigger>
+            </TabsList>
+          </Tabs>
 
           {mode === "agency" ? (
             <Field data-invalid={!!error}>
