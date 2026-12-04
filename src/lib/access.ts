@@ -7,6 +7,8 @@ export type CurrentUser = {
   email: string | null;
   role: Role;
   agencyId: string | null;
+  // True until the user replaces an admin-set password (see /api/auth/set-password).
+  mustChangePassword: boolean;
   agency: { id: string; name: string } | null;
   access: { company: string; branch: string }[];
 };

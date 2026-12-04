@@ -10,6 +10,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { FormDialog } from "@/components/form-dialog";
 import { ErrorView } from "@/components/entity-components/error-view";
 import { LoadingView } from "@/components/entity-components/loading-view";
 import { CaseStatusBadge, PtpStatusBadge, RiskTagBadge } from "@/components/case-status-badge";
@@ -47,19 +48,12 @@ import { ProductPicker } from "@/features/products/_components/product-picker";
 import { BackupAgentDialog } from "./backup-agent-dialog";
 import { ReassignDialog } from "./reassign-dialog";
 
-// Moves keyboard focus to the outcome form's picked choice (or its first one) and brings it into view.
-const focusOutcomeForm = () => {
-  const form = document.getElementById("outcome-panel");
-  form?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  (form?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? form?.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
-};
-
 /**
  * @component CaseDetailView
  * @description One case as a one-screen caller workspace. From lg up the page is exactly the viewport tall and never scrolls; only the EMI list, the outcome form and the activity
  * timeline scroll inside their own boxes. Layout: a slim header (who, flags, follow-up, owner, Do not call / Reassign / Call), the KPI strip, then three columns: customer and contact
  * (xl only; on lg it opens from the header's "Customer" popover), Loan & EMIs as tabs, and the action column (log outcome, record payment, activity). Below lg everything stacks and
- * the page scrolls; on phones Call and "Record outcome" are pinned to the bottom. Shortcuts: C call, O outcome form, P record payment.
+ * the page scrolls; on phones Call and "Add feedback" are pinned to the bottom. Shortcuts: C call, O add feedback, P record payment.
  * Only the agent the case is allocated to gets the Call button, the questions and the outcome form. A live call shows under the header; when it ends the outcome form is focused.
  * @param id The loan id from the route.
  */
@@ -75,6 +69,10 @@ export const CaseDetailView = ({ id }: { id: string }) => {
   const [reassignOpen, setReassignOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
+  // The "Add feedback" dialog that holds the outcome form.
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  // The dialog footer element; the outcome form renders its Save button into it.
+  const [feedbackFooter, setFeedbackFooter] = useState<HTMLDivElement | null>(null);
   // "Send to field" dialog (Admin / Manager / Agency owner); the field agents load only once it opens.
   const [fieldOpen, setFieldOpen] = useState(false);
   const sendToField = useCreateFieldVisit();
@@ -88,7 +86,7 @@ export const CaseDetailView = ({ id }: { id: string }) => {
 
   useCaseShortcuts({
     onCall: loan?.canAddOutcome && loan.canCall ? () => document.querySelector<HTMLElement>("[data-shortcut=call] button")?.click() : undefined,
-    onOutcome: loan?.canAddOutcome ? focusOutcomeForm : undefined,
+    onOutcome: loan?.canAddOutcome ? () => setFeedbackOpen(true) : undefined,
     onPayment: loan?.canRecordPayment ? () => setPaymentOpen(true) : undefined,
   });
 
@@ -96,14 +94,15 @@ export const CaseDetailView = ({ id }: { id: string }) => {
   const changeAnswer = (questionId: string, patch: Partial<Answer>) =>
     setAnswers((a) => ({ ...a, [questionId]: { ...(a[questionId] ?? { response: "", remarks: "" }), ...patch } }));
 
-  // Brings the outcome form into view; a call that just ended also preselects its likely result.
+  // Opens the feedback dialog; a call that just ended also preselects its likely result.
   const openOutcomeForm = (call?: CallItem) => {
     if (call) setSeed((s) => ({ key: s.key + 1, choice: call.status === "MISSED" ? "NO_ANSWER" : undefined }));
-    requestAnimationFrame(focusOutcomeForm);
+    setFeedbackOpen(true);
   };
 
   // After a save: forget the answers and start the form over; the new entry appears at the top of the activity list.
   const onSaved = () => {
+    setFeedbackOpen(false);
     setAnswers({});
     setSeed((s) => ({ key: s.key + 1 }));
   };
@@ -178,7 +177,7 @@ export const CaseDetailView = ({ id }: { id: string }) => {
               <ProductPicker loanId={loan.id} product={loan.product} canSet={loan.canSetProduct} />
               {loan.canAddOutcome && (
                 <span data-shortcut="call" className="hidden md:contents">
-                  <CallButton loanId={loan.id} primaryMask={loan.customer.mobilePrimary} altMask={loan.customer.mobileAlt} canCall={loan.canCall} />
+                  <CallButton size="sm" loanId={loan.id} primaryMask={loan.customer.mobilePrimary} altMask={loan.customer.mobileAlt} canCall={loan.canCall} />
                 </span>
               )}
               {/* Every secondary case action lives in one menu so the header stays on one calm row. */}
@@ -274,16 +273,13 @@ export const CaseDetailView = ({ id }: { id: string }) => {
             )}
 
             {loan.canAddOutcome ? (
-              <div className="min-w-0">
-                <OutcomePanel
-                  key={seed.key}
-                  loanId={loan.id}
-                  overdueAmount={loan.overdueAmount}
-                  notReachableCount={loan.notReachableCount}
-                  answers={answers}
-                  onSaved={onSaved}
-                  initialChoice={seed.choice}
-                />
+              <div className="flex min-w-0 flex-col gap-2">
+                <Button variant="accent" size="lg" className="w-full" onClick={() => setFeedbackOpen(true)}>
+                  <PlusIcon data-icon="inline-start" />
+                  Add feedback
+                  <Kbd className="hidden lg:inline-flex">O</Kbd>
+                </Button>
+                {loan.currentCall ? null : <p className="text-xs text-muted-foreground">Record what happened on the call, a promise to pay or a callback.</p>}
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">{loan.agent ? `Only ${loan.agent.name} can log outcomes on this case.` : "Assign the case to an agent to log outcomes."}</p>
@@ -316,12 +312,28 @@ export const CaseDetailView = ({ id }: { id: string }) => {
           </span>
           <Button variant="outline" size="lg" className="flex-1" onClick={() => openOutcomeForm()}>
             <PlusIcon data-icon="inline-start" />
-            Record outcome
+            Add feedback
           </Button>
         </div>
       )}
+      {loan.canAddOutcome && (
+        <FormDialog open={feedbackOpen} onOpenChange={setFeedbackOpen} title="Add feedback" description="What happened on this case? Only the fields the outcome needs are shown." footer={<div ref={setFeedbackFooter} className="flex w-full" />}>
+          <div className="pb-4">
+            <OutcomePanel
+              key={seed.key}
+              loanId={loan.id}
+              overdueAmount={loan.overdueAmount}
+              notReachableCount={loan.notReachableCount}
+              answers={answers}
+              onSaved={onSaved}
+              initialChoice={seed.choice}
+              footerTarget={feedbackFooter}
+            />
+          </div>
+        </FormDialog>
+      )}
       {loan.canReassign && loan.agent && <BackupAgentDialog loanId={loan.id} primaryAgentId={loan.agent.id} currentBackupId={loan.secondaryAgent?.id ?? null} open={backupOpen} onOpenChange={setBackupOpen} />}
-      {loan.canReassign && <ReassignDialog loanId={loan.id} currentAgentId={loan.agent?.id ?? null} open={reassignOpen} onOpenChange={setReassignOpen} />}
+      {loan.canReassign && <ReassignDialog loanId={loan.id} currentAgentId={loan.agent?.id ?? null} productId={loan.product?.id ?? null} open={reassignOpen} onOpenChange={setReassignOpen} />}
       {loan.canReassign && (
         <AssignFieldAgentDialog
           open={fieldOpen}

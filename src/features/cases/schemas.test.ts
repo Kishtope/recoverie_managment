@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { buildDispositionSchema } from "./schemas";
+import { autoAllocateSchema, bulkReassignSchema, buildDispositionSchema } from "./schemas";
 
 const schema = buildDispositionSchema("2026-11-17");
 const errorFields = (input: unknown) => {
@@ -142,4 +142,25 @@ test("a voice note needs both its source and its text, or neither", () => {
   expect(r.voiceSource).toBe("CUSTOMER");
   expect(r.voiceNote).toBe("Needs time");
   expect(schema.parse({ ...base, remarks: "r" }).voiceSource).toBeUndefined();
+});
+
+test("autoAllocateSchema: productIds defaults to empty and rejects non-arrays", () => {
+  expect(autoAllocateSchema.parse({ rule: "EQUAL", agentIds: ["a1"] }).productIds).toEqual([]);
+  expect(autoAllocateSchema.parse({ rule: "EQUAL", agentIds: ["a1"], productIds: ["p1"] }).productIds).toEqual(["p1"]);
+  expect(autoAllocateSchema.safeParse({ rule: "EQUAL", agentIds: ["a1"], productIds: "p1" }).success).toBe(false);
+});
+
+test("autoAllocateSchema: exactly one of people or agency", () => {
+  expect(autoAllocateSchema.safeParse({ rule: "EQUAL", agencyId: "ag1" }).success).toBe(true);
+  expect(autoAllocateSchema.safeParse({ rule: "EQUAL", agentIds: ["a1"] }).success).toBe(true);
+  expect(autoAllocateSchema.safeParse({ rule: "EQUAL", agentIds: ["a1"], agencyId: "ag1" }).success).toBe(false);
+  expect(autoAllocateSchema.safeParse({ rule: "EQUAL" }).success).toBe(false);
+  expect(autoAllocateSchema.safeParse({ rule: "EQUAL", agentIds: [] }).success).toBe(false);
+});
+
+test("bulkReassignSchema: exactly one of agent or agency", () => {
+  expect(bulkReassignSchema.safeParse({ loanIds: ["L1"], agentId: "a1" }).success).toBe(true);
+  expect(bulkReassignSchema.safeParse({ loanIds: ["L1"], agencyId: "ag1" }).success).toBe(true);
+  expect(bulkReassignSchema.safeParse({ loanIds: ["L1"], agentId: "a1", agencyId: "ag1" }).success).toBe(false);
+  expect(bulkReassignSchema.safeParse({ loanIds: ["L1"] }).success).toBe(false);
 });

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { changePasswordSchema } from "./schemas";
+import { changePasswordSchema, setPasswordSchema } from "./schemas";
 
 const base = { currentPassword: "old-password", newPassword: "new-password-1", confirmPassword: "new-password-1" };
 
@@ -19,4 +19,12 @@ test("the confirmation must match", () => {
   const parsed = changePasswordSchema.safeParse({ ...base, confirmPassword: "other-password" });
   expect(parsed.success).toBe(false);
   if (!parsed.success) expect(parsed.error.issues[0].path[0]).toBe("confirmPassword");
+});
+
+test("set-password: valid, short and mismatched input", () => {
+  expect(setPasswordSchema.safeParse({ newPassword: "new-password-1", confirmPassword: "new-password-1" }).success).toBe(true);
+  expect(setPasswordSchema.safeParse({ newPassword: "short", confirmPassword: "short" }).success).toBe(false);
+  const mismatch = setPasswordSchema.safeParse({ newPassword: "new-password-1", confirmPassword: "other-password" });
+  expect(mismatch.success).toBe(false);
+  if (!mismatch.success) expect(mismatch.error.issues[0].path[0]).toBe("confirmPassword");
 });

@@ -24,5 +24,5 @@ export const POST = async (req: Request) => {
     ip: req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? null,
     userAgent: req.headers.get("user-agent")?.slice(0, 200) ?? null,
   });
-  return NextResponse.json({ user: { id: user.id, name: user.name, email: user.email, role: user.role } });
+  return NextResponse.json({ user: { id: user.id, name: user.name, email: user.email, role: user.role, mustChangePassword: user.mustChangePassword } });
 };

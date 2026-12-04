@@ -35,3 +35,13 @@ export const changePasswordSchema = z
   .refine((v) => v.newPassword === v.confirmPassword, { path: ["confirmPassword"], message: "Passwords don't match" });
 
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+// First-login form: no current password (they just signed in with it); 8+ characters, typed twice.
+export const setPasswordSchema = z
+  .object({
+    newPassword: z.string().min(8, "Use at least 8 characters"),
+    confirmPassword: z.string().min(1, "Confirm your new password"),
+  })
+  .refine((v) => v.newPassword === v.confirmPassword, { path: ["confirmPassword"], message: "Passwords don't match" });
+
+export type SetPasswordInput = z.infer<typeof setPasswordSchema>;

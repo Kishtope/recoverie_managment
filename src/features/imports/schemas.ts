@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { autoAllocateSchema } from "@/features/cases/schemas";
+import { autoAllocateFields } from "@/features/cases/schemas";
 import { BRANCHES, COMPANIES } from "@/lib/constants";
 import { parseAmount, parseHubDate, parseMobile } from "@/lib/imports/values";
 
@@ -36,7 +36,10 @@ const parseCount = (v: string) => {
 const matchList = (list: readonly string[]) => (v: string) => list.find((x) => x.toLowerCase() === v.toLowerCase()) ?? null;
 
 // Optional "allocate the uploaded cases right away" choice sent with a Customers upload: the rule and the people to split them between.
-export const importAutoAllocateSchema = autoAllocateSchema.omit({ dryRun: true });
+// People only (no agency mode) and at least one person, as before.
+export const importAutoAllocateSchema = autoAllocateFields.omit({ dryRun: true, agencyId: true }).extend({
+  agentIds: z.array(z.string().min(1)).min(1, "Choose at least one person").max(100, "Choose at most 100 people"),
+});
 export type ImportAutoAllocateInput = z.input<typeof importAutoAllocateSchema>;
 
 // Company chosen in the upload form for a file that has no Company column.

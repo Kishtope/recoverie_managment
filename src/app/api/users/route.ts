@@ -61,6 +61,7 @@ export const POST = async (req: Request) => {
         agencyId: agencyId || null,
         reportsToId: reportsToId || null,
         passwordHash: await hashPassword(password),
+        mustChangePassword: true, // admin chose this password, so the user must replace it on first sign-in
         access: { create: access },
         products: { connect: productIds.map((id) => ({ id })) },
       },

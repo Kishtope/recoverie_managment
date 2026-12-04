@@ -1,23 +1,30 @@
 import type { Prisma } from "@/generated/prisma/client";
-import { addDays, toDbDate } from "@/lib/dates";
+import { addDays, istDayStart, toDbDate } from "@/lib/dates";
 
 // "part-payment" lists part-payment plans from its own API (no loans filter). The voice tabs left the page (it splits by party now) but the API still accepts "customer-voice" / "retailer-voice".
 export const FOLLOW_UP_TABS = ["new", "today", "post", "closed", "part-payment"] as const;
 export type FollowUpTab = (typeof FOLLOW_UP_TABS)[number];
 
+// Prisma `where` for cases not yet called on the Indian day `today` ("yyyy-MM-dd"): never called, or last called before today started.
+// A case actioned today leaves Today (it shows in Post) and comes back on a later day when its date is due. Shared by the Today tab and the dashboard count.
+export const notCalledTodayWhere = (today: string): Prisma.LoanWhereInput => ({
+  OR: [{ lastContactedAt: null }, { lastContactedAt: { lt: istDayStart(today) } }],
+});
+
 // Prisma `where` for the tabs of the agent's Follow-ups page, relative to `today` ("yyyy-MM-dd"):
-// new = active cases nobody has contacted yet; today = active, contacted, and due today or earlier (still to be called);
-// post = active, already called, next follow-up still ahead (or none); closed = closed loans; customer-voice / retailer-voice = active cases
+// new = active cases nobody has contacted yet (even if a follow-up date is set); today = active, due today or earlier, and not called today (still to be called);
+// post = active, already called, and the next follow-up is still ahead, not set, or the case was called today; closed = closed loans; customer-voice / retailer-voice = active cases
 // whose latest voice note came from the customer / the retailer. Unknown values (and part-payment, which has its own API) add no condition.
 export const followUpTabWhere = (tab: string | null | undefined, today: string): Prisma.LoanWhereInput => {
   const t = toDbDate(today);
   switch (tab) {
     case "new":
-      return { status: "ACTIVE", lastContactedAt: null, nextFollowUpOn: null };
+      // Never called, whatever its follow-up date (a scheduled date must not hide an uncalled case from every tab).
+      return { status: "ACTIVE", lastContactedAt: null };
     case "today":
-      return { status: "ACTIVE", nextFollowUpOn: { lte: t } };
+      return { status: "ACTIVE", nextFollowUpOn: { lte: t }, ...notCalledTodayWhere(today) };
     case "post":
-      return { status: "ACTIVE", lastContactedAt: { not: null }, OR: [{ nextFollowUpOn: null }, { nextFollowUpOn: { gt: t } }] };
+      return { status: "ACTIVE", lastContactedAt: { not: null }, OR: [{ nextFollowUpOn: null }, { nextFollowUpOn: { gt: t } }, { lastContactedAt: { gte: istDayStart(today) } }] };
     case "closed":
       return { status: "CLOSED" };
     case "customer-voice":

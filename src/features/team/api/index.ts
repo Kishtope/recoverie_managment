@@ -29,6 +29,6 @@ export const updateUser = async ({ id, ...input }: UpdateUserInput & { id: strin
 
 // Active agents (and agency owners) the caller may see, for filters and the Reassign dialog.
 export const getScopeAgents = async () => {
-  const { data } = await api.get<{ agents: { id: string; name: string }[] }>("/users/agents");
+  const { data } = await api.get<{ agents: { id: string; name: string; products: { id: string }[] }[] }>("/users/agents");
   return data.agents;
 };

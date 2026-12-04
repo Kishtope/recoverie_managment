@@ -70,7 +70,7 @@ export const POST = async (req: Request) => {
       // The new owner first, so the agency can point at them; they are linked back to the agency below.
       if (newOwner && newOwnerHash) {
         const owner = await tx.user.create({
-          data: { name: newOwner.name, email: newOwner.email, mobile: newOwner.mobile, role: "AGENCY_OWNER", passwordHash: newOwnerHash, reportsToId: auth.user.id },
+          data: { name: newOwner.name, email: newOwner.email, mobile: newOwner.mobile, role: "AGENCY_OWNER", passwordHash: newOwnerHash, mustChangePassword: true, reportsToId: auth.user.id },
           select: { id: true },
         });
         newOwnerId = owner.id;

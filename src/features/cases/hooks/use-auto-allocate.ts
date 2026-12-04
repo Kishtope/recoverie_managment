@@ -15,8 +15,9 @@ export const useAutoAllocate = () => {
       queryClient.invalidateQueries({ queryKey: ["get-loans"] });
       queryClient.invalidateQueries({ queryKey: ["team-summary"] });
       queryClient.invalidateQueries({ queryKey: ["team-users"] });
+      queryClient.invalidateQueries({ queryKey: ["get-agency-options"] });
       toast.add({
-        title: `${result.assigned} ${result.assigned === 1 ? "case" : "cases"} allocated`,
+        title: `${result.assigned} ${result.assigned === 1 ? "case" : "cases"} allocated${result.agency ? ` to ${result.agency.name}` : ""}`,
         description: result.unassigned ? `${result.unassigned} still unassigned.` : "Every unassigned case now has an owner.",
         type: "success",
       });

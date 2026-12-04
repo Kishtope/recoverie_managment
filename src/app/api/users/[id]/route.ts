@@ -32,7 +32,7 @@ export const PATCH = async (req: Request, ctx: { params: Promise<{ id: string }>
         mobile: mobile || null,
         agencyId: agencyId || null,
         reportsToId: reportsToId || null,
-        ...(password ? { passwordHash: await hashPassword(password) } : {}),
+        ...(password ? { passwordHash: await hashPassword(password), mustChangePassword: true } : {}),
         access: { deleteMany: {}, create: access },
         products: { set: productIds.map((id) => ({ id })) },
       },

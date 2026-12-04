@@ -1,6 +1,6 @@
 import { api } from "@/lib/axios";
 import type { AuthResponse } from "../types";
-import type { ChangePasswordInput, SignInInput } from "../schemas";
+import type { ChangePasswordInput, SetPasswordInput, SignInInput } from "../schemas";
 
 // Changes the signed-in user's password after checking the current one.
 export const changePassword = async (input: ChangePasswordInput) => {
@@ -24,4 +24,10 @@ export const getMe = async () => {
 // Ends the session; the server clears the cookie.
 export const signOut = async () => {
   await api.post("/auth/sign-out");
+};
+
+// Sets the signed-in user's own password on first login (no current password needed).
+export const setPassword = async (input: SetPasswordInput) => {
+  const { data } = await api.post<{ ok: true }>("/auth/set-password", input);
+  return data;
 };

@@ -30,7 +30,7 @@ export const SignInForm = () => {
       return;
     }
     setErrors({});
-    mutate(parsed.data, { onSuccess: () => router.replace("/") });
+    mutate(parsed.data, { onSuccess: (r) => router.replace(r.user.mustChangePassword ? "/set-password" : "/") });
   };
 
   return (

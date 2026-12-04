@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { callScopeWhere, loanScopeWhere, userScopeWhere, type CurrentUser } from "./access";
 
-const base: CurrentUser = { id: "u1", name: "U", email: null, role: "AGENT", agencyId: null, agency: null, access: [] };
+const base: CurrentUser = { id: "u1", name: "U", email: null, role: "AGENT", agencyId: null, mustChangePassword: false, agency: null, access: [] };
 
 test("admin sees everyone", () => {
   expect(userScopeWhere({ ...base, role: "ADMIN" })).toEqual({});

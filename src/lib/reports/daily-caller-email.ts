@@ -57,7 +57,7 @@ export const sendDailyCallerReports = async (now: Date = new Date()) => {
   let failed = 0;
   for (const r of recipients) {
     try {
-      const user: CurrentUser = { id: r.id, name: r.name, email: r.email, role: r.role, agencyId: r.agencyId, agency: r.agency, access: r.access };
+      const user: CurrentUser = { id: r.id, name: r.name, email: r.email, role: r.role, agencyId: r.agencyId, mustChangePassword: false, agency: r.agency, access: r.access };
       const { items } = await loadScorecards(user, month, today);
       if (items.length === 0) continue;
       const { subject, html, text } = renderCallerReport(month, today, items);

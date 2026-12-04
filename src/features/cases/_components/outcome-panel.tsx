@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { InfoIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { DatePicker } from "@/components/date-picker";
 import { FormSelect } from "@/components/form-select";
@@ -52,6 +53,7 @@ const AmountInput = ({ id, value, onChange, invalid, label }: { id: string; valu
  * @param onSaved Called after a successful save (the page clears the answers and resets this form).
  * @param initialChoice Choice selected when the panel first mounts (a missed call opens it as "No answer"). The page remounts the panel (new key) to reseed it.
  * @param className Layout classes from the page.
+ * @param footerTarget Element to render the Save row into (a dialog footer). Without it the row is pinned to the bottom of the form.
  */
 export const OutcomePanel = ({
   loanId,
@@ -61,6 +63,7 @@ export const OutcomePanel = ({
   onSaved,
   initialChoice,
   className,
+  footerTarget,
 }: {
   loanId: string;
   overdueAmount: number | null;
@@ -69,6 +72,7 @@ export const OutcomePanel = ({
   onSaved: () => void;
   initialChoice?: string;
   className?: string;
+  footerTarget?: HTMLElement | null;
 }) => {
   const { mutate, isPending } = useAddDisposition();
   const today = todayIst();
@@ -134,7 +138,18 @@ export const OutcomePanel = ({
   const endsFollowUp = c === "REFUSED" || c === "DISPUTE";
   const showFollowUp = c === "PART_PAID" || c === "CALLBACK" || c === "NO_ANSWER" || c === "BUSY" || c === "OTHER";
 
-  return (
+  // The Save button sits outside the <form> when it lives in a dialog footer, so it points at the form by id.
+  const saveRow = (
+    <div className="flex w-full items-center gap-3">
+      <Button type="submit" form="outcome-panel" variant="accent" disabled={isPending || !c} className="flex-1">
+        {isPending && <Spinner data-icon="inline-start" />}
+        {isPending ? "Saving…" : "Save outcome"}
+      </Button>
+      {answered > 0 && <span className="max-w-[45%] text-xs text-muted-foreground">{`${answered} ${answered === 1 ? "answer" : "answers"} saved with it`}</span>}
+    </div>
+  );
+
+  const form = (
     <form id="outcome-panel" onSubmit={onSubmit} noValidate className={cn("flex scroll-mt-4 flex-col gap-3", className)}>
           <FieldGroup className="gap-3">
             <Field data-invalid={!!errors.outcome}>
@@ -312,18 +327,16 @@ export const OutcomePanel = ({
 
             {/* Optional: what the customer or the retailer said, shown in the Customer voice / Retailer voice follow-up tabs. */}
             <Field data-invalid={!!errors.voiceSource || !!errors.voiceNote}>
-              <FieldLabel id="voice-label">Voice (optional)</FieldLabel>
-              <ToggleGroup
-                aria-labelledby="voice-label"
-                variant="outline"
-                size="sm"
-                spacing={1}
-                value={values.voiceSource ? [values.voiceSource] : []}
-                onValueChange={(v) => set("voiceSource", v[0] ?? "")}
-              >
-                <ToggleGroupItem value="CUSTOMER" className="h-7 px-2 text-[13px]">Customer</ToggleGroupItem>
-                <ToggleGroupItem value="RETAILER" className="h-7 px-2 text-[13px]">Retailer</ToggleGroupItem>
-              </ToggleGroup>
+              <FieldLabel htmlFor="voiceSource">Voice (optional)</FieldLabel>
+              {/* "None" (empty value) lets the agent clear the source again. */}
+              <FormSelect
+                id="voiceSource"
+                value={values.voiceSource}
+                onChange={(v) => set("voiceSource", v)}
+                invalid={!!errors.voiceSource}
+                placeholder="Who said it?"
+                options={[{ value: "", label: "None" }, { value: "CUSTOMER", label: "Customer" }, { value: "RETAILER", label: "Retailer" }]}
+              />
               <Textarea
                 id="voiceNote"
                 rows={2}
@@ -346,14 +359,22 @@ export const OutcomePanel = ({
 
             {errors.responses && <FieldError>{errors.responses}</FieldError>}
           </FieldGroup>
-      {/* Save stays pinned to the bottom of the panel's scroll box, so it is reachable however long the form grows. */}
-      <div className="sticky bottom-0 flex items-center gap-3 bg-card pt-1">
-        <Button type="submit" variant="accent" disabled={isPending || !c} className="flex-1">
-          {isPending && <Spinner data-icon="inline-start" />}
-          {isPending ? "Saving…" : "Save outcome"}
-        </Button>
-        <span className="max-w-[45%] text-xs text-muted-foreground">{answered ? `${answered} ${answered === 1 ? "answer" : "answers"} saved with it` : "No answers written yet"}</span>
-      </div>
     </form>
+  );
+
+  // `null` = the footer exists but has not mounted yet (render no Save row for that moment); `undefined` = no footer, pin the row inside the form.
+  if (footerTarget !== undefined) {
+    return (
+      <>
+        {form}
+        {footerTarget && createPortal(saveRow, footerTarget)}
+      </>
+    );
+  }
+  return (
+    <>
+      {form}
+      <div className="sticky bottom-0 bg-card pt-1">{saveRow}</div>
+    </>
   );
 };

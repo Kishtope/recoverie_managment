@@ -6,6 +6,7 @@ export type AuthUser = {
   name: string;
   email: string | null;
   role: Role;
+  mustChangePassword: boolean;
   agency: { id: string; name: string } | null;
   access: { company: string; branch: string }[];
 };

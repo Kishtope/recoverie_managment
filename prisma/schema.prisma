@@ -34,6 +34,7 @@ model User {
   email        String?            @unique
   mobile       String?            @unique
   passwordHash String
+  mustChangePassword Boolean        @default(false) // true after an admin sets/resets the password: the user must choose their own before using the app
   role         Role               @default(AGENT)
   status       UserStatus         @default(ACTIVE)
   agencyId     String?

@@ -87,7 +87,7 @@ export const LoanStatementCard = ({ lms, imported, questions, className }: { lms
           {data ? <LmsCharges statement={data.statement} /> : lmsState}
         </TabsContent>
         {questions && (
-          <TabsContent value="questions" className="min-h-0 overflow-y-auto pr-1">
+          <TabsContent value="questions" className="min-h-0 overflow-y-auto">
             {questions}
           </TabsContent>
         )}

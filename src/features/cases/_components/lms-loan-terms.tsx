@@ -35,7 +35,7 @@ const groupCharges = (charges: LmsLoanStatement["charges"]) => {
 export const LmsLoanTerms = ({ statement: s, className }: { statement: LmsLoanStatement; className?: string }) => {
   const status = [s.status, s.disbursementStatus].filter(Boolean).join(" · ");
   return (
-    <dl className={cn("grid grid-cols-2 gap-x-6 gap-y-2", className)}>
+    <dl className={cn("grid grid-cols-2 gap-x-6 gap-y-2 p-2", className)}>
       {s.loanAmount > 0 && <Term label="Loan amount">{formatInr(s.loanAmount)}</Term>}
       {s.yearlyRoi > 0 && <Term label="Interest (yearly)">{s.yearlyRoi}%</Term>}
       {s.tenureMonths > 0 && <Term label="Tenure">{s.tenureMonths} months</Term>}
@@ -67,7 +67,7 @@ export const LmsCharges = ({ statement: s, className }: { statement: LmsLoanStat
   const charges = groupCharges(s.charges);
   if (s.penalty === 0 && charges.length === 0) return <p className="text-sm text-muted-foreground">No penalty or fees charged.</p>;
   return (
-    <dl className={cn("grid grid-cols-2 gap-x-6 gap-y-2", className)}>
+    <dl className={cn("grid grid-cols-2 gap-x-6 gap-y-2 p-2", className)}>
       {s.penalty > 0 && <Term label="Penalty">{formatInr(s.penalty)}</Term>}
       {charges.map((c) => (
         <Term key={c.name} label={c.count > 1 ? `${c.name} (×${c.count})` : c.name}>

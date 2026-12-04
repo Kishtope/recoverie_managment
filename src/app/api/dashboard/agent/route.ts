@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireUser, primaryCaseWhere } from "@/lib/auth";
-import { monthStart, toDbDate, todayIst } from "@/lib/dates";
-import { followUpWhere } from "@/lib/follow-up-where";
+import { istDayStart, monthStart, toDbDate, todayIst } from "@/lib/dates";
+import { followUpWhere, notCalledTodayWhere } from "@/lib/follow-up-where";
 import { loadPeriodData } from "@/lib/metrics/period";
 import { summarizeLoans } from "@/lib/metrics/loans";
 import { duePtpAmount } from "@/lib/metrics/ptp";
@@ -18,16 +18,16 @@ export const GET = async () => {
   const scope = primaryCaseWhere(auth.user.id);
   const monthStartIst = new Date(`${monthStart(today)}T00:00:00+05:30`);
 
-  const dayStartIst = new Date(`${today}T00:00:00+05:30`);
+  const dayStartIst = istDayStart(today);
   const callsToday = { agentId: auth.user.id, direction: "OUTBOUND" as const, startedAt: { gte: dayStartIst } };
 
   const [totalCases, todayFollowUps, overdueFollowUps, duePtpLoans, due, collected, missedCallbacks, callsTotal, callsConnected] = await Promise.all([
     prisma.loan.count({ where: scope }),
-    prisma.loan.count({ where: { AND: [scope, followUpWhere("today", today)] } }),
+    prisma.loan.count({ where: { AND: [scope, followUpWhere("today", today), notCalledTodayWhere(today)] } }),
     prisma.loan.count({ where: { AND: [scope, followUpWhere("overdue", today)] } }),
     // PTP amount lives on the latest disposition, so read it from there for the loans due today.
     prisma.loan.findMany({
-      where: { AND: [scope, followUpWhere("today", today), { lastOutcome: "PTP" }] },
+      where: { AND: [scope, followUpWhere("today", today), notCalledTodayWhere(today), { lastOutcome: "PTP" }] },
       select: { dispositions: { orderBy: { createdAt: "desc" }, take: 1, select: { ptpAmount: true, ptpInstalments: { where: { dueOn: { lte: toDbDate(today) } }, select: { amount: true } } } } },
     }),
     prisma.loan.aggregate({ where: scope, _sum: { overdueAmount: true } }),

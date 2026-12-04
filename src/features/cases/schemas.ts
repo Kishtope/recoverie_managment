@@ -151,19 +151,35 @@ export type UpdateOverdueInput = z.infer<typeof updateOverdueSchema>;
 export const complianceSchema = z.object({ action: z.enum(["RESOLVE_DISPUTE", "SET_DO_NOT_CALL", "CLEAR_DO_NOT_CALL"]) });
 export type ComplianceInput = z.infer<typeof complianceSchema>;
 
-// Body of POST /api/loans/bulk-reassign: up to 200 selected cases move to one agent.
-export const bulkReassignSchema = z.object({
-  loanIds: z.array(z.string().min(1)).min(1, "Select at least one case").max(200, "Select at most 200 cases at a time"),
-  agentId: z.string().min(1, "Choose an agent"),
-});
+// Body of POST /api/loans/bulk-reassign: up to 200 selected cases move to one agent, or are spread across one agency's members (exactly one of the two).
+export const bulkReassignSchema = z
+  .object({
+    loanIds: z.array(z.string().min(1)).min(1, "Select at least one case").max(200, "Select at most 200 cases at a time"),
+    agentId: z.string().min(1).optional(),
+    agencyId: z.string().min(1).optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (!v.agentId && !v.agencyId) ctx.addIssue({ code: "custom", path: ["agentId"], message: "Choose an agent or an agency" });
+    if (v.agentId && v.agencyId) ctx.addIssue({ code: "custom", path: ["agencyId"], message: "Choose an agent or an agency, not both" });
+  });
 export type BulkReassignInput = z.infer<typeof bulkReassignSchema>;
 
-// Body of POST /api/allocation/auto: split the unassigned cases between the chosen people by a rule; dryRun only previews.
-export const autoAllocateSchema = z.object({
+// Fields of the allocation engine body, kept apart from the refined schema because zod can't `.omit()` a refined object (the import upload reuses these).
+export const autoAllocateFields = z.object({
   rule: z.enum(["EQUAL", "BUCKET", "BRANCH", "AMOUNT"]),
-  agentIds: z.array(z.string().min(1)).min(1, "Choose at least one person").max(100, "Choose at most 100 people"),
+  agentIds: z.array(z.string().min(1)).max(100, "Choose at most 100 people").default([]),
+  // One agency whose active members share the cases (instead of choosing people). Admin / Manager only.
+  agencyId: z.string().min(1).optional(),
   // Only allocate cases in this DPD bucket ("all" = every unassigned case).
   bucket: z.enum(["all", ...DPD_BUCKETS]).default("all"),
+  // Only allocate cases of these products (empty = every product).
+  productIds: z.array(z.string().min(1)).max(100).default([]),
   dryRun: z.boolean().default(false),
+});
+
+// Body of POST /api/allocation/auto: split the unassigned cases between the chosen people (or one agency's members) by a rule; dryRun only previews.
+export const autoAllocateSchema = autoAllocateFields.superRefine((v, ctx) => {
+  if (v.agentIds.length === 0 && !v.agencyId) ctx.addIssue({ code: "custom", path: ["agentIds"], message: "Choose at least one person or an agency" });
+  if (v.agentIds.length > 0 && v.agencyId) ctx.addIssue({ code: "custom", path: ["agencyId"], message: "Choose people or an agency, not both" });
 });
 export type AutoAllocateInput = z.input<typeof autoAllocateSchema>;

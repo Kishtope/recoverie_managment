@@ -52,6 +52,9 @@ export type AgencyListQuery = { status: string; q: string; page: number; pageSiz
 export type AgencyMember = { id: string; name: string; role: Role; status: "ACTIVE" | "DISABLED"; mobile: string | null };
 export type AgencyDetailResponse = { agency: AgencyItem; members: AgencyMember[] };
 
+// One agency in the allocation picker: `members` is how many active Agents / Callers the caller may give cases to.
+export type AgencyOption = { id: string; name: string; members: number };
+
 // Agency owners who can still be given an agency (plus the current owner when editing).
 export type AgencyOwnerOptions = { owners: { id: string; name: string }[] };
 

@@ -10,7 +10,7 @@ export const GET = async () => {
 
   const agents = await prisma.user.findMany({
     where: { AND: [userScopeWhere(auth.user), { status: "ACTIVE", role: { in: ["AGENT", "CALLER", "AGENCY_OWNER"] } }] },
-    select: { id: true, name: true },
+    select: { id: true, name: true, products: { select: { id: true } } },
     orderBy: { name: "asc" },
   });
   return NextResponse.json({ agents });

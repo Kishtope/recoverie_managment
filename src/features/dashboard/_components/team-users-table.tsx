@@ -31,6 +31,9 @@ export const getTeamUserColumns = (): DataTableColumn<TeamUserRow>[] => [
       </div>
     ),
   },
+  { key: "collectionPct", header: "Collection %", cell: (u) => <Pct value={u.collectionPct} /> },
+  { key: "collected", header: "Collected", cell: (u) => formatInr(u.collected) },
+  { key: "pendingAmount", header: "Pending ₹", cell: (u) => formatInr(u.pendingAmount) },
   { key: "allocated", header: "Allocated", cell: (u) => u.allocated.toLocaleString("en-IN") },
   { key: "spoke", header: "Spoke to", cell: (u) => u.spoke.toLocaleString("en-IN") },
   { key: "notSpoke", header: "Not spoken", cell: (u) => u.notSpoke.toLocaleString("en-IN") },
@@ -38,7 +41,4 @@ export const getTeamUserColumns = (): DataTableColumn<TeamUserRow>[] => [
   { key: "partPaid", header: "Part paid", cell: (u) => u.partPaid.toLocaleString("en-IN") },
   { key: "ptp", header: "PTP", cell: (u) => u.ptp.toLocaleString("en-IN") },
   { key: "pending", header: "Pending", cell: (u) => u.pending.toLocaleString("en-IN") },
-  { key: "collected", header: "Collected", cell: (u) => formatInr(u.collected) },
-  { key: "pendingAmount", header: "Pending ₹", cell: (u) => formatInr(u.pendingAmount) },
-  { key: "collectionPct", header: "Collection %", cell: (u) => <Pct value={u.collectionPct} /> },
 ];

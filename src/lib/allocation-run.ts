@@ -2,6 +2,7 @@ import { loanScopeWhere, userScopeWhere } from "@/lib/auth";
 import type { CurrentUser } from "@/lib/access";
 import { logAudit } from "@/lib/audit";
 import { planAllocation, summarizePlan, type PlanLoan } from "@/lib/allocation-plan";
+import { allocationPersonSelect, capAssignments, loadAllocationAgency } from "@/lib/agency-allocation";
 import { dpdBucketWhere, parseBuckets } from "@/lib/dpd-bucket";
 import { todayIst } from "@/lib/dates";
 import { notify } from "@/lib/notifications";
@@ -18,23 +19,36 @@ export type AllocationRunOutcome = { ok: true; result: AutoAllocateResult } | { 
 
 // Splits the active, unassigned cases in `user`'s scope between the chosen people by a rule (equal count, DPD bucket, branch, amount).
 // `dryRun` returns the same plan without saving, so a preview and the real run always agree. With `agreementNos` only the cases from
-// that list (an uploaded file) are considered. Cases that already have an owner are never touched; a race with another run is safe
+// that list (an uploaded file) are considered. With `agencyId` the people are that agency's active members, only cases in the agency's branches
+// are used and the run stops at the agency's case limit. Cases that already have an owner are never touched; a race with another run is safe
 // because of the unique activeLoanId (the loser's rows are skipped). Shared by POST /api/allocation/auto and the import upload.
 export const runAutoAllocation = async ({
   user,
   rule,
-  agentIds,
+  agentIds = [],
+  agencyId,
   bucket = "all",
+  productIds = [],
   dryRun = false,
   agreementNos,
-}: Pick<AutoAllocateInput, "rule" | "agentIds" | "bucket" | "dryRun"> & { user: CurrentUser; agreementNos?: string[] }): Promise<AllocationRunOutcome> => {
-  const people = await prisma.user.findMany({
-    where: { AND: [userScopeWhere(user), { id: { in: agentIds }, status: "ACTIVE", role: { in: ["AGENT", "CALLER"] } }] },
-    select: { id: true, name: true, agencyId: true, dpdBuckets: true, products: { select: { id: true } }, access: { select: { company: true, branch: true } }, _count: { select: { allocations: { where: { active: true } } } } },
-  });
-  if (people.length === 0) return { ok: false, error: "Choose active agents inside your team" };
+}: Pick<AutoAllocateInput, "rule" | "agentIds" | "agencyId" | "bucket" | "dryRun" | "productIds"> & { user: CurrentUser; agreementNos?: string[] }): Promise<AllocationRunOutcome> => {
+  let people;
+  let agency: { id: string; name: string } | undefined;
+  let agencyLoanWhere: object = {};
+  let remaining: number | null = null;
+  if (agencyId) {
+    const loaded = await loadAllocationAgency(user, agencyId);
+    if (!loaded.ok) return { ok: false, error: loaded.error };
+    ({ members: people, agency, loanWhere: agencyLoanWhere, remaining } = loaded);
+  } else {
+    people = await prisma.user.findMany({
+      where: { AND: [userScopeWhere(user), { id: { in: agentIds }, status: "ACTIVE", role: { in: ["AGENT", "CALLER"] } }] },
+      select: allocationPersonSelect,
+    });
+    if (people.length === 0) return { ok: false, error: "Choose active agents inside your team" };
+  }
 
-  const open = [{ status: "ACTIVE" as const }, { allocations: { none: { active: true } } }, loanScopeWhere(user), dpdBucketWhere(bucket)];
+  const open = [{ status: "ACTIVE" as const }, { allocations: { none: { active: true } } }, loanScopeWhere(user), dpdBucketWhere(bucket), productIds.length ? { productId: { in: productIds } } : {}, agencyLoanWhere];
   let rows;
   let totalUnassigned: number;
   if (agreementNos) {
@@ -57,11 +71,11 @@ export const runAutoAllocation = async ({
   }
   const loans: PlanLoan[] = rows.map((l) => ({ id: l.id, dpd: l.dpd, overdueAmount: l.overdueAmount?.toNumber() ?? 0, company: l.company, branch: l.branch, productId: l.productId }));
 
-  const plan = planAllocation(
+  const plan = capAssignments(planAllocation(
     loans,
     people.map((p) => ({ id: p.id, load: p._count.allocations, branches: p.access.map((a) => `${a.company}|${a.branch}`), buckets: parseBuckets(p.dpdBuckets), productIds: p.products.map((x) => x.id) })),
     rule,
-  );
+  ), remaining);
 
   let assigned = plan.assignments.length;
   if (!dryRun && assigned > 0) {
@@ -73,7 +87,7 @@ export const runAutoAllocation = async ({
     });
     assigned = created.count;
     await notify(prisma, plan.assignments.map((a) => ({ userId: a.agentId, type: "REASSIGNED" as const, loanId: a.loanId, day: todayIst(now) })));
-    await logAudit(user.id, "allocation.auto", "Allocation", undefined, { rule, bucket, people: people.length, assigned, unassigned: plan.unassigned.length, fromFile: !!agreementNos });
+    await logAudit(user.id, "allocation.auto", "Allocation", undefined, { rule, bucket, productIds, agencyId: agencyId ?? null, people: people.length, assigned, unassigned: plan.unassigned.length, fromFile: !!agreementNos });
   }
 
   const totals = summarizePlan(plan, loans);
@@ -81,6 +95,7 @@ export const runAutoAllocation = async ({
     ok: true,
     result: {
       dryRun: !!dryRun,
+      ...(agency ? { agency } : {}),
       totalUnassigned,
       assigned,
       unassigned: totalUnassigned - assigned,

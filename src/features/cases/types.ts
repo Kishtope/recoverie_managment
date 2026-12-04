@@ -275,6 +275,7 @@ export type BulkReassignResult = { moved: number; skipped: { loanId: string; rea
 // Result of POST /api/allocation/auto (preview or real run): per-person totals and the cases nobody could take.
 export type AutoAllocateResult = {
   dryRun: boolean;
+  agency?: { id: string; name: string }; // set when the run targeted one agency's members
   totalUnassigned: number;
   assigned: number;
   unassigned: number;

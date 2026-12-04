@@ -7,6 +7,9 @@ export const todayIst = (now: Date = new Date()) => IST_DAY.format(now);
 // Converts "yyyy-MM-dd" to the UTC-midnight Date Prisma stores in a @db.Date column.
 export const toDbDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
 
+// Start of the given Indian calendar day (default today) as an instant, for comparing against timestamps like lastContactedAt.
+export const istDayStart = (day: string = todayIst()) => new Date(`${day}T00:00:00+05:30`);
+
 // Converts a @db.Date value back to "yyyy-MM-dd" (UTC date part, the inverse of toDbDate).
 export const fromDbDate = (date: Date | null | undefined) => (date ? date.toISOString().slice(0, 10) : null);
 

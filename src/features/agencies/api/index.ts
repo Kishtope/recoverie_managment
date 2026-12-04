@@ -1,6 +1,6 @@
 import { api } from "@/lib/axios";
 import type { CreateAgencyInput, UpdateAgencyInput } from "../schemas";
-import type { AgencyDashboardResponse, AgencyDetailResponse, AgencyItem, AgencyListQuery, AgencyListResponse, AgencyOwnerOptions, AgencyPeriod } from "../types";
+import type { AgencyDashboardResponse, AgencyDetailResponse, AgencyItem, AgencyOption, AgencyListQuery, AgencyListResponse, AgencyOwnerOptions, AgencyPeriod } from "../types";
 
 // Fetches one page of agencies for a status filter; "all" and empty filters are left out of the query.
 export const getAgencies = async (query: AgencyListQuery) => {
@@ -25,6 +25,12 @@ export const getAgencyDashboard = async (period: AgencyPeriod) => {
 export const getAgencyOwnerOptions = async (agencyId?: string) => {
   const { data } = await api.get<AgencyOwnerOptions>("/agencies/owner-options", { params: agencyId ? { agencyId } : {} });
   return data;
+};
+
+// Fetches the agencies the caller can allocate cases to (Admin / Manager), each with its in-scope member count.
+export const getAgencyOptions = async () => {
+  const { data } = await api.get<{ items: AgencyOption[] }>("/agencies/options");
+  return data.items;
 };
 
 // Creates an agency (optionally with its owner and coverage).

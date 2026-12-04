@@ -4,9 +4,10 @@ import { useState } from "react";
 import { FormDialog } from "@/components/form-dialog";
 import { FormSelect } from "@/components/form-select";
 import { Button } from "@/components/ui/button";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Spinner } from "@/components/ui/spinner";
 import { useScopeAgents } from "@/features/team/hooks/use-scope-agents";
+import { agentTakesProduct } from "@/lib/product-fit";
 import { useReassignLoan } from "../hooks/use-reassign-loan";
 import { reassignSchema } from "../schemas";
 
@@ -15,15 +16,18 @@ import { reassignSchema } from "../schemas";
  * @description Lets a Manager, Agency owner or Admin move a case to another agent inside their scope. Validated with the same zod schema the
  * API uses; the hook shows the toast and refreshes the case.
  * @param currentAgentId The agent who holds the case now (left out of the choices).
+ * @param productId The case's product; only agents who hold it (or hold every product) are offered.
  */
 export const ReassignDialog = ({
   loanId,
   currentAgentId,
+  productId,
   open,
   onOpenChange,
 }: {
   loanId: string;
   currentAgentId: string | null;
+  productId?: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) => {
@@ -76,8 +80,9 @@ export const ReassignDialog = ({
               invalid={!!error}
               disabled={loadingAgents}
               placeholder={loadingAgents ? "Loading agents…" : "Choose an agent"}
-              options={(agents ?? []).filter((a) => a.id !== currentAgentId).map((a) => ({ value: a.id, label: a.name }))}
+              options={(agents ?? []).filter((a) => a.id !== currentAgentId && agentTakesProduct(a.products.map((p) => p.id), productId)).map((a) => ({ value: a.id, label: a.name }))}
             />
+            <FieldDescription>Only agents who can take this case's product are listed.</FieldDescription>
             {error && <FieldError>{error}</FieldError>}
           </Field>
         </FieldGroup>

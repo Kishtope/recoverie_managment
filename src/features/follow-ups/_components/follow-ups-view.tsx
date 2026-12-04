@@ -22,7 +22,7 @@ import { useFollowUpsParams } from "../hooks/use-follow-ups-params";
 import { FOLLOW_UP_PARTY_INFO, FOLLOW_UP_TAB_INFO, type FollowUpParty, type FollowUpTabValue } from "../types";
 import { FollowUpTabs, PartyTabs } from "./follow-up-tabs";
 import { getFollowUpColumns } from "./follow-ups-table";
-import { MissedCallsSection } from "./missed-calls-section";
+import { MissedCallsSheet } from "./missed-calls-sheet";
 
 const PAGE_SIZE = 10;
 
@@ -98,14 +98,17 @@ export const FollowUpsView = () => {
         <div className="flex min-w-0 flex-col gap-4">
           <EntityHeader title="Follow-ups" description="Who to call next." />
           {/* Customers / Retailers picks the list; the worklist tabs below filter within it. */}
-          <PartyTabs value={party} onChange={(p) => params.setFilter("party", p)} />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <PartyTabs value={party} onChange={(p) => params.setFilter("party", p)} />
+            {/* Callback queue: opens in a side sheet instead of taking space above the table. */}
+            <MissedCallsSheet />
+          </div>
         </div>
       }
       search={toolbar}
       pagination={<EntityPagination page={params.page} totalPages={totalPages} onPageChange={params.setPage} disabled={isPlaceholderData} />}
     >
       <div className="flex min-w-0 flex-col gap-4">
-        <MissedCallsSection />
         {isPending ? (
           <LoadingView message="Loading follow-ups…" />
         ) : isError ? (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PackageIcon, UsersRoundIcon, WandSparklesIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -75,6 +75,8 @@ export const CasesView = () => {
   const [bulkOpen, setBulkOpen] = useState(false);
   const [productOpen, setProductOpen] = useState(false);
   const [allocateOpen, setAllocateOpen] = useState(false);
+  // Product of every case seen on a loaded page, so a selection kept across pages can still be matched to agents who hold those products.
+  const productByLoan = useRef(new Map<string, string | null>());
 
   // Whether the LMS sync is running right now (Admin / Manager only: the status API is theirs); drives the empty-state wording.
   const { data: syncRun } = useGetCaseSync(canSeeFlags, false);
@@ -95,6 +97,9 @@ export const CasesView = () => {
     productId: params.filters.product,
   };
   const { data, isPending, isError, error, isPlaceholderData } = useGetLoans({ ...filterQuery, page: params.page, pageSize: PAGE_SIZE });
+  useEffect(() => {
+    data?.items.forEach((l) => productByLoan.current.set(l.id, l.product?.id ?? null));
+  }, [data]);
   const { mutate: exportCases, isPending: isExporting } = useExportCases();
   // Only Admins can list every agent for the dropdown (the options endpoint is Admin only).
   const { data: options } = useTeamOptions(isAdmin);
@@ -187,7 +192,7 @@ export const CasesView = () => {
                 {canAllocate && (
                   <Button size="sm" variant="outline" onClick={() => setAllocateOpen(true)}>
                     <WandSparklesIcon data-icon="inline-start" />
-                    Auto-allocate
+                    Bulk-allocate
                   </Button>
                 )}
               </>
@@ -226,7 +231,7 @@ export const CasesView = () => {
       )}
       {canAllocate && <AutoAllocateDialog open={allocateOpen} onOpenChange={setAllocateOpen} />}
       {canSelect && <BulkProductDialog loanIds={[...selected]} open={productOpen} onOpenChange={setProductOpen} onDone={() => setSelected(new Set())} />}
-      {canSelect && <BulkReassignDialog loanIds={[...selected]} open={bulkOpen} onOpenChange={setBulkOpen} onDone={() => setSelected(new Set())} />}
+      {canSelect && <BulkReassignDialog allowAgency={canAllocate} loanIds={[...selected]} productIds={[...new Set([...selected].map((id) => productByLoan.current.get(id) ?? null))]} open={bulkOpen} onOpenChange={setBulkOpen} onDone={() => setSelected(new Set())} />}
     </EntityContainer>
   );
 };
