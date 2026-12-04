@@ -10,7 +10,7 @@ mock.module("@/lib/lms/emi-due-sync", () => ({
   SyncAlreadyDoneError,
   startEmiDueSync: async () => {
     if (startResult === "busy") throw new SyncBusyError("busy");
-    if (startResult === "done") throw new SyncAlreadyDoneError("Today's report was already synced.");
+    if (startResult === "done") throw new SyncAlreadyDoneError("A sync already finished within the last hour.");
     return { id: "run1", triggeredBy: "CRON" };
   },
   finishEmiDueSync: async () => {},
@@ -38,7 +38,7 @@ test("starts the sync and answers 202", async () => {
   expect((await call("s3cret")).status).toBe(202);
 });
 
-test("answers 200 skipped when today's report is already saved", async () => {
+test("answers 200 skipped when a sync finished within the last hour", async () => {
   startResult = "done";
   const res = await call("s3cret");
   expect(res.status).toBe(200);

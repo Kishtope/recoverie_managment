@@ -1,9 +1,12 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 
 // Fakes for the database and the LMS report calls, so the run lifecycle (guard, resume, polling, batches, activation) is tested without either.
-let doneToday: unknown = null;
+let recentlyDone: unknown = null;
 let running: unknown = null;
 let resumable: unknown = null;
+// The where clauses the guard and the resume lookup sent, so the tests can check the time windows they use.
+let doneWhere: Record<string, unknown> | null = null;
+let resumeWhere: Record<string, unknown> | null = null;
 let polls: ("PENDING" | "READY")[] = [];
 let failTransactions = false;
 let requested = 0;
@@ -23,8 +26,16 @@ mock.module("./emi-report", () => ({
 mock.module("@/lib/prisma", () => ({
   prisma: {
     emiSyncRun: {
-      // The DONE-today check has `status: "DONE"`, the lock check `status: "RUNNING"`, the resume lookup `status: "FAILED"`.
-      findFirst: async ({ where }: { where: { status?: string } }) => (where.status === "DONE" ? doneToday : where.status === "RUNNING" ? running : resumable),
+      // The recently-done check has `status: "DONE"`, the lock check `status: "RUNNING"`, the resume lookup `status: "FAILED"`.
+      findFirst: async ({ where }: { where: { status?: string } }) => {
+        if (where.status === "DONE") {
+          doneWhere = where;
+          return recentlyDone;
+        }
+        if (where.status === "RUNNING") return running;
+        resumeWhere = where;
+        return resumable;
+      },
       // Run-lifecycle writes are guarded `where status: "RUNNING"`, so they arrive here; the fake treats the run as still RUNNING.
       updateMany: async (arg: { data: Record<string, unknown> }) => (updates.push(arg.data), { count: 1 }),
       create: async ({ data }: { data: Record<string, unknown> }) => {
@@ -54,7 +65,9 @@ process.env.LMS_SYNC_BATCH_SIZE = "2";
 const { finishEmiDueSync, startEmiDueSync, SyncAlreadyDoneError, SyncBusyError } = await import("./emi-due-sync");
 
 beforeEach(() => {
-  doneToday = null;
+  recentlyDone = null;
+  doneWhere = null;
+  resumeWhere = null;
   running = null;
   resumable = null;
   polls = [];
@@ -64,11 +77,29 @@ beforeEach(() => {
   activated = false;
 });
 
-test("the daily trigger skips when today's report is already saved, a manual refresh does not", async () => {
-  doneToday = { id: "old" };
+test("the scheduled trigger skips when a sync finished within the last hour, a manual refresh does not", async () => {
+  recentlyDone = { id: "old" };
   await expect(startEmiDueSync("CRON")).rejects.toBeInstanceOf(SyncAlreadyDoneError);
   const run = await startEmiDueSync("user1");
   expect(run.triggeredBy).toBe("user1");
+});
+
+test("the scheduled trigger looks back one hour for a finished sync, not for the same calendar day", async () => {
+  const before = Date.now();
+  await startEmiDueSync("CRON");
+  // A report-date match would block every slot after the first of the day; the guard must be a time window under the 2-hour schedule gap.
+  expect(doneWhere).not.toHaveProperty("reportDate");
+  const since = ((doneWhere!.finishedAt as { gte: Date }).gte).getTime();
+  expect(before - since).toBeGreaterThanOrEqual(60 * 60_000 - 5_000);
+  expect(before - since).toBeLessThanOrEqual(60 * 60_000 + 5_000);
+});
+
+test("a failed run only hands its report on for 30 minutes, so the next 2-hour slot asks for a fresh one", async () => {
+  const before = Date.now();
+  await startEmiDueSync("user1");
+  const since = ((resumeWhere!.startedAt as { gte: Date }).gte).getTime();
+  expect(before - since).toBeGreaterThanOrEqual(30 * 60_000 - 5_000);
+  expect(before - since).toBeLessThanOrEqual(30 * 60_000 + 5_000);
 });
 
 test("a second sync while one is running is refused", async () => {

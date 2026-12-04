@@ -18,8 +18,12 @@ const maxWaitMs = () => envNumber("LMS_MAX_WAIT_MS", 15 * 60_000);
 const batchSize = () => Math.floor(envNumber("LMS_SYNC_BATCH_SIZE", 200));
 // A RUNNING row older than this is treated as dead (crashed server) so it can never block syncs forever.
 const STALE_LOCK_MS = 30 * 60_000;
-// A report requested this recently by a run that died can be picked up again instead of asking the LMS for another one.
-const RESUME_WINDOW_MS = 6 * 3600_000;
+// The scheduled (CRON) trigger skips when a sync finished more recently than this, so a double-fired scheduler or a manual Refresh just before a slot
+// does not ask the LMS for the same report twice. Kept under the 2-hour schedule gap so every slot still syncs.
+const MIN_SYNC_GAP_MS = 60 * 60_000;
+// A report requested this recently by a run that died can be picked up again instead of asking the LMS for another one. Kept well under the schedule
+// gap so a scheduled run never re-reads the previous slot's report and passes it off as the latest data.
+const RESUME_WINDOW_MS = 30 * 60_000;
 // Error texts of runs whose report is still worth reading again (the server stopped, or only some batches failed).
 const STALE_ERROR = "Timed out (the server stopped before it finished)";
 const BATCH_ERROR_SUFFIX = "batch(es) failed";
@@ -32,10 +36,10 @@ export class SyncBusyError extends Error {
   }
 }
 
-// Thrown for the daily (cron) trigger when today's report was already saved completely; the routes treat it as "nothing to do".
+// Thrown for the scheduled (cron) trigger when a sync already finished within MIN_SYNC_GAP_MS; the routes treat it as "nothing to do".
 export class SyncAlreadyDoneError extends Error {
   constructor() {
-    super("Today's report was already synced.");
+    super("A sync already finished within the last hour.");
     this.name = "SyncAlreadyDoneError";
   }
 }
@@ -196,11 +200,12 @@ const fetchEmiDueRows = async (runId: string, date: string, resumeRequestId: num
 };
 
 // Reserves the single "sync running" slot and returns the run row at once. Dead runs are closed first; if two callers race, the later one backs off.
-// Throws SyncBusyError when a sync is already running, and SyncAlreadyDoneError when the daily (CRON) trigger fires after today's report was saved.
-// A run that died after requesting today's report hands its request id to the new run (returned as `requestId`) so the report is not generated twice.
+// Throws SyncBusyError when a sync is already running, and SyncAlreadyDoneError when the scheduled (CRON) trigger fires within MIN_SYNC_GAP_MS of a finished sync.
+// A run that died shortly after requesting a report hands its request id to the new run (returned as `requestId`) so the report is not generated twice.
 export const startEmiDueSync = async (triggeredBy: string) => {
   const reportDate = toDbDate(todayIst());
-  if (triggeredBy === "CRON" && (await prisma.emiSyncRun.findFirst({ where: { status: "DONE", reportDate }, select: { id: true } }))) throw new SyncAlreadyDoneError();
+  const recentlyDone = { status: "DONE" as const, finishedAt: { gte: new Date(Date.now() - MIN_SYNC_GAP_MS) } };
+  if (triggeredBy === "CRON" && (await prisma.emiSyncRun.findFirst({ where: recentlyDone, select: { id: true } }))) throw new SyncAlreadyDoneError();
 
   await prisma.emiSyncRun.updateMany({
     where: { status: "RUNNING", startedAt: { lt: new Date(Date.now() - STALE_LOCK_MS) } },
