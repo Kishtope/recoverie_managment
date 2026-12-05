@@ -33,6 +33,7 @@ model User {
   name         String
   email        String?            @unique
   mobile       String?            @unique
+  deepcallAgentId Int?            @unique // the agent's own id in DeepCall (entered by an Admin); used to ring their browser softphone
   passwordHash String
   mustChangePassword Boolean        @default(false) // true after an admin sets/resets the password: the user must choose their own before using the app
   role         Role               @default(AGENT)
@@ -521,6 +522,7 @@ model InteractionResponse {
 enum CallProvider {
   MOCK
   SARV
+  DEEPCALL
 }
 
 enum CallDirection {
@@ -548,6 +550,7 @@ model Call {
   agent              User?         @relation("AgentCalls", fields: [agentId], references: [id])
   numberSlot         String? // "primary" | "alt": which customer number was dialled (never the number itself)
   customerNumberMask String? // masked, for display only
+  callerId           String? // the caller ID (CLI) the customer saw, from the Admin pool; drives round-robin and audit
   startedAt          DateTime      @default(now())
   answeredAt         DateTime?
   endedAt            DateTime?

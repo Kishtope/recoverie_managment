@@ -1,3 +1,5 @@
+import { SoftphoneDock } from "@/features/calls/_components/softphone-dock";
+import { SoftphoneProvider } from "@/features/calls/_components/softphone-provider";
 import { PendingCallBanner } from "@/features/calls/_components/pending-call-banner";
 import { AppHeader } from "@/features/navigation/_components/app-header";
 import { AppSidebar } from "@/features/navigation/_components/app-sidebar";
@@ -9,15 +11,19 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 // AuthGate shows the loading animation until the current user has loaded.
 const AppLayout = ({ children }: { children: React.ReactNode }) => (
   <AuthGate>
-    <IdleLogout />
-    <SidebarProvider>
-      <AppSidebar />
-      <SidebarInset className="min-w-0">
-        <AppHeader />
-        <PendingCallBanner />
-        <div className="flex min-w-0 flex-1 flex-col p-4">{children}</div>
-      </SidebarInset>
-    </SidebarProvider>
+    <SoftphoneProvider>
+      <IdleLogout />
+      <SidebarProvider>
+        <AppSidebar />
+        <SidebarInset className="min-w-0">
+          <AppHeader />
+          <PendingCallBanner />
+          <div className="flex min-w-0 flex-1 flex-col p-4">{children}</div>
+        </SidebarInset>
+      </SidebarProvider>
+      {/* Lives in the layout (which doesn't re-render on navigation) so the phone iframe survives page changes. */}
+      <SoftphoneDock />
+    </SoftphoneProvider>
   </AuthGate>
 );
 

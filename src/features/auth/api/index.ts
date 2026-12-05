@@ -18,7 +18,8 @@ export const signIn = async (input: SignInInput) => {
 // Fetches the currently signed-in user.
 export const getMe = async () => {
   const { data } = await api.get<AuthResponse>("/auth/me");
-  return data.user;
+  // The softphone rides along on the user so one cached /auth/me serves both.
+  return { ...data.user, softphone: data.softphone ?? null };
 };
 
 // Ends the session; the server clears the cookie.

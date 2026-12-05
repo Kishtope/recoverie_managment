@@ -19,3 +19,15 @@ test("productIds defaults to empty and accepts a list", () => {
   expect(createUserSchema.parse(base).productIds).toEqual([]);
   expect(createUserSchema.parse({ ...base, productIds: ["p1", "p2"] }).productIds).toEqual(["p1", "p2"]);
 });
+
+test("deepcallAgentId accepts null, absent and positive whole numbers", () => {
+  const base = { ...valid, role: "ADMIN" };
+  expect(createUserSchema.safeParse({ ...base, deepcallAgentId: null }).success).toBe(true);
+  expect(createUserSchema.safeParse(base).success).toBe(true);
+  expect(createUserSchema.safeParse({ ...base, deepcallAgentId: 4021 }).success).toBe(true);
+});
+
+test("deepcallAgentId rejects 0, negatives and decimals", () => {
+  const base = { ...valid, role: "ADMIN" };
+  for (const bad of [0, -3, 1.5]) expect(createUserSchema.safeParse({ ...base, deepcallAgentId: bad }).success).toBe(false);
+});

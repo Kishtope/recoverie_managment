@@ -25,6 +25,12 @@ export const updateSettingsSchema = z
       "90+": bucketLimit,
     }),
     "dashboard.monthlyTargetPct": z.number({ error: "Enter a percentage" }).min(0, "0 to 100").max(100, "0 to 100").nullable(),
+    // Caller IDs (CLI) customers may see on a call: 10-13 digits each, no repeats.
+    "telephony.callerIds": z
+      .array(z.string().regex(/^\d{10,13}$/, "Each caller ID must be 10 to 13 digits, no spaces"))
+      .max(50, "At most 50 caller IDs")
+      .refine((ids) => new Set(ids).size === ids.length, { message: "Caller IDs must not repeat" }),
+    "telephony.callerIdStrategy": z.enum(["random", "round_robin"], { error: "Choose random or round-robin" }),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, { message: "Nothing to update" });

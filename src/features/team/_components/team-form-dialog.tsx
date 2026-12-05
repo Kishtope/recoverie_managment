@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { HeadsetIcon } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
 import { Button } from "@/components/ui/button";
 import { FormSelect } from "@/components/form-select";
 import { MultiCombobox } from "@/components/multi-combobox";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { PasswordGeneratorInput } from "@/components/password-generator-input";
 import { Spinner } from "@/components/ui/spinner";
 import { BRANCHES, COMPANIES, ROLES, ROLE_LABELS } from "@/lib/constants";
@@ -47,6 +49,11 @@ export const TeamFormDialog = ({
   const [productIds, setProductIds] = useState<string[]>(user?.products.map((p) => p.id) ?? []);
   // Active and inactive products, so an already-assigned inactive product stays selectable and is not dropped on save.
   const { data: products } = useGetProducts(true);
+  // Role as picked in the form, so the DeepCall field only shows for roles that place calls.
+  const [role, setRole] = useState<string>(user?.role ?? "AGENT");
+  const callsViaDeepcall = role === "AGENT" || role === "CALLER";
+  // DeepCall agent id as typed; pre-filled on edit so saving never wipes it.
+  const [deepcallAgentId, setDeepcallAgentId] = useState(user?.deepcallAgentId ? String(user.deepcallAgentId) : "");
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   // Replaces one company's ticked branches, leaving the other companies' grants untouched.
@@ -65,6 +72,8 @@ export const TeamFormDialog = ({
       email: String(f.get("email")),
       // No mobile field in the form any more; an existing number is sent back unchanged so editing a user never wipes it.
       mobile: user?.mobile ?? "",
+      // Empty (or a role that doesn't call) clears it; otherwise the number, left to zod to reject if it isn't a positive whole number.
+      deepcallAgentId: callsViaDeepcall && deepcallAgentId.trim() !== "" ? Number(deepcallAgentId) : null,
       password: String(f.get("password") ?? ""),
       role: String(f.get("role")),
       agencyId: String(f.get("agencyId") ?? ""),
@@ -134,8 +143,27 @@ export const TeamFormDialog = ({
             <FieldLegend>Role and reporting</FieldLegend>
             <Field>
               <FieldLabel htmlFor="role">Role</FieldLabel>
-              <FormSelect id="role" name="role" defaultValue={user?.role ?? "AGENT"} options={ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] }))} />
+              <FormSelect id="role" name="role" defaultValue={user?.role ?? "AGENT"} onChange={setRole} options={ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] }))} />
             </Field>
+            {callsViaDeepcall && (
+              <Field data-invalid={!!errors.deepcallAgentId}>
+                <FieldLabel htmlFor="deepcallAgentId">DeepCall agent ID</FieldLabel>
+                <InputGroup>
+                  <InputGroupAddon>
+                    <HeadsetIcon />
+                  </InputGroupAddon>
+                  <InputGroupInput
+                    id="deepcallAgentId"
+                    inputMode="numeric"
+                    value={deepcallAgentId}
+                    onChange={(e) => setDeepcallAgentId(e.target.value)}
+                    aria-invalid={!!errors.deepcallAgentId}
+                  />
+                </InputGroup>
+                <FieldDescription>The agent&apos;s own ID in DeepCall. Needed to ring their browser phone when they click Call.</FieldDescription>
+                {errors.deepcallAgentId && <FieldError>{errors.deepcallAgentId}</FieldError>}
+              </Field>
+            )}
             <Field>
               <FieldLabel htmlFor="agencyId">Agency</FieldLabel>
               <FormSelect

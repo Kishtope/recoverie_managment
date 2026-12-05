@@ -1,13 +1,30 @@
 import { NextResponse } from "next/server";
-import { hasValidSecret } from "@/lib/secret";
+import { hasValidQuerySecret, hasValidSecret } from "@/lib/secret";
 import { handleCallEvent } from "@/lib/telephony/handle-call-event";
 import { getTelephonyProvider } from "@/lib/telephony";
 
-// The only unauthenticated route; protected by TELEPHONY_WEBHOOK_SECRET (header x-telephony-secret).
+// Header secret (x-telephony-secret) or `?secret=` in the URL, for providers like DeepCall whose panel only takes a URL. Fail-closed.
+const authorized = (req: Request) => {
+  const expected = process.env.TELEPHONY_WEBHOOK_SECRET;
+  return hasValidSecret(req, "x-telephony-secret", expected) || hasValidQuerySecret(req, "secret", expected);
+};
+
+// Some providers need an exact plain-text body to accept the URL; others (mock) get JSON.
+const ack = (body: object) => {
+  const text = getTelephonyProvider().webhookAck;
+  return text ? new Response(text, { headers: { "content-type": "text/plain" } }) : NextResponse.json(body);
+};
+
+// URL verification ping (DeepCall checks the URL answers its ack text before activating it).
+export const GET = async (req: Request) => {
+  if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  return ack({ ok: true });
+};
+
+// The only unauthenticated route; protected by TELEPHONY_WEBHOOK_SECRET.
 // The provider calls this with call events. It answers 200 quickly even if one event is bad, so the provider doesn't retry forever.
-// TODO(sarv): replace the shared-secret check with whatever Sarv offers (signature header, IP allow-list).
 export const POST = async (req: Request) => {
-  if (!hasValidSecret(req, "x-telephony-secret", process.env.TELEPHONY_WEBHOOK_SECRET)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const provider = getTelephonyProvider();
   let events;
@@ -15,7 +32,7 @@ export const POST = async (req: Request) => {
     events = await provider.parseWebhook(req);
   } catch (error) {
     console.error("Telephony webhook: could not read the payload", error);
-    return NextResponse.json({ received: 0, error: "Unreadable payload" });
+    return ack({ received: 0, error: "Unreadable payload" });
   }
 
   let processed = 0;
@@ -27,5 +44,5 @@ export const POST = async (req: Request) => {
       console.error("Telephony webhook: event failed", event.providerCallId, error);
     }
   }
-  return NextResponse.json({ received: events.length, processed });
+  return ack({ received: events.length, processed });
 };

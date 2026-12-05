@@ -15,6 +15,8 @@ const base = z.object({
     .or(z.literal(""))
     .optional(),
   role: z.enum(ROLES),
+  // The agent's own id in DeepCall (rings their browser softphone); null clears it, absent leaves it unchanged.
+  deepcallAgentId: z.number().int("Whole numbers only").positive("Enter a valid DeepCall agent ID").nullable().optional(),
   agencyId: z.string().optional(),
   reportsToId: z.string().optional(),
   access: z.array(access).default([]),

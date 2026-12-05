@@ -5,6 +5,7 @@ import { callEventSchema, type CallEvent, type TelephonyProvider } from "./types
 // Test provider: no network, no real calls. Same interface as the real one, so everything above it behaves identically.
 export const mockProvider: TelephonyProvider = {
   name: "MOCK",
+  agentIdentity: "MOBILE",
 
   // Pretends the provider accepted the call and hands back a fake id.
   startCall: async () => ({ providerCallId: `mock_${randomUUID()}` }),

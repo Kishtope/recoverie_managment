@@ -8,6 +8,7 @@ const notConfigured = (): never => {
 
 export const sarvProvider: TelephonyProvider = {
   name: "SARV",
+  agentIdentity: "MOBILE",
 
   // TODO(sarv): click-to-call. Need: base URL + auth header (env SARV_BASE_URL / SARV_API_KEY), endpoint, request body (agent number or
   // extension / agent id, customer number, caller ID / DID), and which response field holds the call id to return as providerCallId.

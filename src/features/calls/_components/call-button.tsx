@@ -6,6 +6,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { useStartCall } from "../hooks/use-start-call";
+import { useSoftphone } from "./softphone-provider";
 
 /**
  * @component CallButton
@@ -30,7 +31,10 @@ export const CallButton = ({
   size?: "sm" | "lg";
   className?: string;
 }) => {
-  const { mutate, isPending } = useStartCall();
+  const { mutate: start, isPending } = useStartCall();
+  const { setOpen } = useSoftphone();
+  // Starts the call and pops the softphone open (a no-op without one) as the agent's browser starts ringing.
+  const mutate = (vars: Parameters<typeof start>[0]) => start(vars, { onSuccess: () => setOpen(true) });
   const disabled = !canCall || isPending;
   const icon = isPending ? <Spinner data-icon="inline-start" /> : <PhoneIcon data-icon="inline-start" />;
   const label = isPending ? "Calling…" : "Call";

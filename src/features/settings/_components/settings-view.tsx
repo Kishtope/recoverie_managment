@@ -1,11 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { BadgePercentIcon, LayoutDashboardIcon, RotateCcwIcon, SaveIcon, WaypointsIcon } from "lucide-react";
+import { BadgePercentIcon, LayoutDashboardIcon, PhoneCallIcon, RotateCcwIcon, SaveIcon, WaypointsIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardTitle } from "@/components/ui/card";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { Textarea } from "@/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { EntityContainer } from "@/components/entity-components/entity-container";
@@ -20,7 +22,7 @@ import { useGetSettings, useUpdateSettings } from "../hooks/use-settings";
 import { updateSettingsSchema } from "../schemas";
 
 // Raw form text; converted to numbers only when validating on submit.
-type Values = { tries: string; grace: string; target: string; settlementLimit: string; settlementValidity: string; dpd0: string; dpd31: string; dpd61: string; dpd91: string };
+type Values = { tries: string; grace: string; target: string; settlementLimit: string; settlementValidity: string; dpd0: string; dpd31: string; dpd61: string; dpd91: string; callerIds: string; strategy: "random" | "round_robin" };
 
 // The form field of each DPD bucket's Manager limit.
 const BUCKET_FIELDS = { "0-30": "dpd0", "31-60": "dpd31", "61-90": "dpd61", "90+": "dpd91" } as const;
@@ -42,7 +44,13 @@ const toValues = (s: SettingValues): Values => ({
   dpd61: bucketText(s, "61-90"),
   dpd91: bucketText(s, "90+"),
   target: s["dashboard.monthlyTargetPct"] === null ? "" : String(s["dashboard.monthlyTargetPct"]),
+  // One caller ID per line in the textarea.
+  callerIds: (s["telephony.callerIds"] ?? []).join("\n"),
+  strategy: s["telephony.callerIdStrategy"] ?? "random",
 });
+
+// Textarea text -> list of numbers: split on lines, trim, drop empty lines.
+const parseCallerIds = (text: string) => text.split("\n").map((l) => l.trim()).filter(Boolean);
 
 // Empty text is "not filled"; anything else is the number (NaN is left to zod to reject).
 const num = (text: string) => (text.trim() === "" ? undefined : Number(text));
@@ -105,6 +113,8 @@ const SettingsForm = ({ initial }: { initial: SettingValues }) => {
       // An empty bucket is null (use the general limit), not undefined.
       "settlement.dpdLimits": Object.fromEntries((Object.keys(BUCKET_FIELDS) as (keyof typeof BUCKET_FIELDS)[]).map((b) => [b, num(values[BUCKET_FIELDS[b]]) ?? null])),
       "dashboard.monthlyTargetPct": num(values.target) ?? null,
+      "telephony.callerIds": parseCallerIds(values.callerIds),
+      "telephony.callerIdStrategy": values.strategy,
     });
     if (!parsed.success) {
       // Maps each zod issue to the form field it belongs to.
@@ -114,6 +124,8 @@ const SettingsForm = ({ initial }: { initial: SettingValues }) => {
           : path[0] === "ptp.graceDays" ? "grace"
           : path[0] === "settlement.managerLimitPct" ? "settlementLimit"
           : path[0] === "settlement.validityDays" ? "settlementValidity"
+          : path[0] === "telephony.callerIds" ? "callerIds"
+          : path[0] === "telephony.callerIdStrategy" ? "strategy"
             : "target";
       setErrors(Object.fromEntries(parsed.error.issues.map((i) => [fieldOf(i.path), i.message])));
       return;
@@ -142,6 +154,33 @@ const SettingsForm = ({ initial }: { initial: SettingValues }) => {
           <NumberField id="dpd61" label="DPD 61–90" unit="% waived" value={values.dpd61} error={errors.dpd61} onChange={set("dpd61")} />
           <NumberField id="dpd91" label="DPD 90+" unit="% waived" value={values.dpd91} error={errors.dpd91} onChange={set("dpd91")} />
         </div>
+      </Section>
+
+      <Section icon={PhoneCallIcon} title="Calling" description="The caller ID customers see when an agent calls them. The agent's own number is never shown.">
+        <Field data-invalid={!!errors.callerIds}>
+          <FieldLabel htmlFor="callerIds">Caller IDs</FieldLabel>
+          <Textarea
+            id="callerIds"
+            rows={5}
+            className="max-w-sm font-mono"
+            placeholder={"One number per line, e.g.\n9112345678"}
+            value={values.callerIds}
+            onChange={(e) => set("callerIds")(e.target.value)}
+            aria-invalid={!!errors.callerIds}
+          />
+          <FieldDescription>10 to 13 digits each, no spaces. Leave empty to use the DeepCall account default.</FieldDescription>
+          {errors.callerIds && <FieldError>{errors.callerIds}</FieldError>}
+        </Field>
+        <Separator />
+        <Field data-invalid={!!errors.strategy}>
+          <FieldLabel>Rotation</FieldLabel>
+          <ToggleGroup variant="outline" aria-label="Rotation" value={[values.strategy]} onValueChange={(v) => v[0] && setValues((cur) => ({ ...cur, strategy: v[0] as Values["strategy"] }))}>
+            <ToggleGroupItem value="random">Random</ToggleGroupItem>
+            <ToggleGroupItem value="round_robin">Round-robin</ToggleGroupItem>
+          </ToggleGroup>
+          <FieldDescription>Random picks any number each call. Round-robin uses them in order, one after another.</FieldDescription>
+          {errors.strategy && <FieldError>{errors.strategy}</FieldError>}
+        </Field>
       </Section>
 
       <Section icon={LayoutDashboardIcon} title="Dashboard" description="What the collection chart is measured against.">

@@ -71,7 +71,9 @@ export const POST = async (req: Request) => {
     return NextResponse.json({ user }, { status: 201 });
   } catch (e) {
     if ((e as { code?: string }).code === "P2002") {
-      return NextResponse.json({ error: "A user with this email or mobile already exists" }, { status: 409 });
+      // Prisma names the unique index in meta.target; the DeepCall id has its own message.
+      const target = JSON.stringify((e as { meta?: { target?: unknown } }).meta?.target ?? "");
+      return NextResponse.json({ error: target.includes("deepcallAgentId") ? "That DeepCall agent ID is already used" : "A user with this email or mobile already exists" }, { status: 409 });
     }
     throw e;
   }

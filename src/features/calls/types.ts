@@ -6,7 +6,7 @@ export type CallDirection = "OUTBOUND" | "INBOUND";
 // One call as the browser sees it. The customer's number is only ever the masked form.
 export type CallItem = {
   id: string;
-  provider: "MOCK" | "SARV";
+  provider: "MOCK" | "SARV" | "DEEPCALL";
   // The telephony provider's own call reference, for matching a call against the provider's records.
   providerCallId: string | null;
   direction: CallDirection;

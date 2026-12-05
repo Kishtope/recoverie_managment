@@ -9,6 +9,9 @@ export type AuthUser = {
   mustChangePassword: boolean;
   agency: { id: string; name: string } | null;
   access: { company: string; branch: string }[];
+  // Provider browser phone to embed (agents only); filled in by getMe from the /auth/me response.
+  softphone?: { url: string; origin: string } | null;
 };
 
-export type AuthResponse = { user: AuthUser };
+// `softphone` is the provider's browser phone page to embed (agents only), or null.
+export type AuthResponse = { user: AuthUser; softphone?: { url: string; origin: string } | null };

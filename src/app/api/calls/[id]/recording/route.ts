@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireUser, callScopeWhere } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
+import { getTelephonyProvider } from "@/lib/telephony";
 
 // Streams a call's recording to someone allowed to see the call. The provider's URL is never given to the browser: it is fetched here,
 // so access is checked on every play and the play is audited. Mock calls have no recording (404).
@@ -12,7 +13,7 @@ export const GET = async (req: Request, ctx: { params: Promise<{ id: string }> }
 
   const call = await prisma.call.findFirst({
     where: { AND: [{ id }, callScopeWhere(auth.user)] },
-    select: { status: true, recordingUrl: true, provider: true },
+    select: { status: true, recordingUrl: true, provider: true, providerCallId: true },
   });
   if (!call) return NextResponse.json({ error: "Call not found" }, { status: 404 });
   if (call.status !== "CONNECTED" || !call.recordingUrl || call.provider === "MOCK") {
@@ -21,8 +22,9 @@ export const GET = async (req: Request, ctx: { params: Promise<{ id: string }> }
 
   // A browser audio player asks for byte ranges while seeking; pass them through.
   const range = req.headers.get("range");
-  // TODO(sarv): is the recording URL public, signed (expires) or does it need an auth header? Add the header here if so.
-  const upstream = await fetch(call.recordingUrl, { headers: range ? { range } : {} }).catch(() => null);
+  // DeepCall stores a file path, so the provider turns it into a fetchable URL first (others return it unchanged).
+  const url = (await getTelephonyProvider().resolveRecordingUrl?.({ providerCallId: call.providerCallId, recordingUrl: call.recordingUrl }).catch(() => null)) ?? call.recordingUrl;
+  const upstream = await fetch(url, { headers: range ? { range } : {} }).catch(() => null);
   if (!upstream || !upstream.ok || !upstream.body) return NextResponse.json({ error: "Recording is not available right now" }, { status: 502 });
 
   // Only the first request of a play (no range, or from byte 0) is logged, so seeking doesn't flood the audit log.

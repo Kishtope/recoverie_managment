@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/components/ui/toast";
 import { getErrorMessage } from "@/lib/get-error-message";
+import { clearSoftphoneSession } from "@/features/calls/_components/softphone-dock";
 import { signOut } from "../api";
 
 // Minimum time the sign-out loader stays up so the transition doesn't flash.
@@ -12,7 +13,11 @@ export const useSignOut = () => {
   return useMutation({
     mutationFn: () => Promise.all([signOut(), new Promise((resolve) => setTimeout(resolve, MIN_SIGN_OUT_MS))]),
     mutationKey: ["sign-out"],
-    onSuccess: () => queryClient.clear(),
+    onSuccess: () => {
+      // Also forget the DeepCall login so the next user on this PC doesn't inherit it.
+      clearSoftphoneSession();
+      queryClient.clear();
+    },
     onError: (error) => {
       toast.add({ title: "Couldn't sign out", description: getErrorMessage(error, "Please try again."), type: "error" });
     },

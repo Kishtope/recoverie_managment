@@ -55,7 +55,7 @@ export const ScorecardsView = () => {
       header: "#",
       cell: (r) => (
         <div className="flex items-center gap-1.5">
-          <Badge variant={r.rank <= 3 ? "default" : "outline"}>{r.rank}</Badge>
+          {/* <Badge variant={r.rank <= 3 ? "default" : "outline"}>{r.rank}</Badge> */}
           {/* Crown marks the top caller of the month; the label is for screen readers. */}
           {r.rank === 1 && <CrownIcon className="size-5 text-brand-ember" role="img" aria-label="Top caller" />}
         </div>

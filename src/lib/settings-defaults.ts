@@ -15,10 +15,12 @@ export type SettingValues = {
   "settlement.validityDays": number;
   "settlement.dpdLimits": SettlementDpdLimits;
   "dashboard.monthlyTargetPct": number | null;
+  "telephony.callerIds": string[];
+  "telephony.callerIdStrategy": "random" | "round_robin";
 };
 export type SettingKey = keyof SettingValues;
 
-export const SETTING_KEYS = ["calling.window", "followUp.notReachableTries", "ptp.graceDays", "settlement.managerLimitPct", "settlement.validityDays", "settlement.dpdLimits", "dashboard.monthlyTargetPct"] as const;
+export const SETTING_KEYS = ["calling.window", "followUp.notReachableTries", "ptp.graceDays", "settlement.managerLimitPct", "settlement.validityDays", "settlement.dpdLimits", "dashboard.monthlyTargetPct", "telephony.callerIds", "telephony.callerIdStrategy"] as const;
 
 // Defaults come from lib/constants.ts so there is one place that says what "normal" is.
 export const SETTING_DEFAULTS: SettingValues = {
@@ -29,4 +31,6 @@ export const SETTING_DEFAULTS: SettingValues = {
   "settlement.validityDays": SETTLEMENT_VALIDITY_DAYS,
   "settlement.dpdLimits": { "0-30": null, "31-60": null, "61-90": null, "90+": null },
   "dashboard.monthlyTargetPct": null,
+  "telephony.callerIds": [],
+  "telephony.callerIdStrategy": "random",
 };

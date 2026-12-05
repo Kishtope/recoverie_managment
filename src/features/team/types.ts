@@ -7,6 +7,7 @@ export type TeamUser = {
   name: string;
   email: string | null;
   mobile: string | null;
+  deepcallAgentId: number | null; // the agent's id in DeepCall, for the browser softphone
   role: Role;
   status: "ACTIVE" | "DISABLED";
   agency: { id: string; name: string } | null;

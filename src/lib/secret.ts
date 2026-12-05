@@ -9,3 +9,12 @@ export const hasValidSecret = (req: Request, headerName: string, expected: strin
   const b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
 };
+
+// Same check for a secret carried in the URL (`?secret=...`), for providers whose panel only accepts a URL and can't send a header.
+export const hasValidQuerySecret = (req: Request, param: string, expected: string | undefined) => {
+  const given = new URL(req.url).searchParams.get(param);
+  if (!expected || !given) return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+};

@@ -6,6 +6,7 @@ export const userSelect = {
   name: true,
   email: true,
   mobile: true,
+  deepcallAgentId: true,
   role: true,
   status: true,
   lastLoginAt: true,
